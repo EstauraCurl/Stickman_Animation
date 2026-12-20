@@ -137,6 +137,10 @@
     .safe-zone-top { position: absolute; top: 0; left: 0; right: 0; height: 12%; background: rgba(239,68,68,0.14); border-bottom: 1px dashed rgba(239,68,68,0.7); }
     .safe-zone-right { position: absolute; top: 38%; right: 0; bottom: 18%; width: 14%; background: rgba(239,68,68,0.14); border-left: 1px dashed rgba(239,68,68,0.7); border-top: 1px dashed rgba(239,68,68,0.7); border-bottom: 1px dashed rgba(239,68,68,0.7); }
     .safe-zone-bottom { position: absolute; left: 0; right: 0; bottom: 0; height: 18%; background: rgba(239,68,68,0.14); border-top: 1px dashed rgba(239,68,68,0.7); }
+    .beat-cue-badge { font-family: var(--font-mono); font-size: 10px; font-weight: 700; color: #93C5FD; background: rgba(37,99,235,0.16); border: 1px solid rgba(59,130,246,0.38); border-radius: 999px; padding: 1px 7px; white-space: nowrap; }
+    .pacing-box { display: flex; flex-direction: column; gap: 7px; padding: 9px 10px; border-radius: 8px; background: var(--surface-2); border: 1px solid var(--border); }
+    .el-input, .text-input { width: 100%; background: var(--surface-3); color: var(--text); border: 1px solid var(--border-strong); border-radius: 7px; padding: 6px 9px; font-size: 11.5px; font-family: var(--font-mono); outline: none; }
+    .el-input:focus, .text-input:focus { border-color: var(--accent); }
 
     .export-overlay {
       position: absolute; inset: 0;
@@ -296,13 +300,7 @@
       padding: 9px 10px; resize: vertical; line-height: 1.45;
     }
 
-    .text-input {
-      width: 100%; background: var(--bg-input); border: 1px solid var(--border);
-      border-radius: var(--radius-sm); color: var(--text-main);
-      font-family: var(--font-mono); font-size: 11.5px; padding: 7px 9px;
-    }
-
-    .importer-textarea:focus, .scene-card textarea:focus, .dur-input:focus, .text-input:focus {
+    .importer-textarea:focus, .scene-card textarea:focus, .dur-input:focus {
       outline: none; border-color: var(--accent);
     }
 
@@ -819,7 +817,7 @@
                   🔊 Quick Browser Preview (No Export)
                 </button>
                 <div class="info-note">
-                  <strong>Note:</strong> Use <strong>ElevenLabs (Cloud)</strong> directly on GitHub Pages (key stays private in your browser), <strong>Local Edge-TTS</strong> (<code>tts_server.py</code>), <strong>Record My Voice</strong>, or <strong>Import Audio File</strong> to unlock video export.
+                  <strong>Note:</strong> Browser <code>speechSynthesis</code> is preview-only because browsers block capturing it into video export. Use <strong>ElevenLabs Cloud</strong>, <strong>Local Edge-TTS</strong> (<code>tts_server.py</code>), <strong>Record My Voice</strong>, or <strong>Import Audio File</strong> to unlock export.
                 </div>
               </div>
 
@@ -883,6 +881,18 @@
                   Upload an individual audio file on each <strong>Scene Card</strong> below. You can freely mix AI-generated, mic-recorded, and uploaded clips across scenes!
                 </div>
               </div>
+
+              <!-- Configurable Scene Pacing & Export Tail Hold -->
+              <div class="pacing-box">
+                <div class="field-row">
+                  <label for="breathingRoomSlider">Scene Breathing Room (<span id="breathingRoomVal">0.45s</span>)</label>
+                  <input id="breathingRoomSlider" type="range" min="0.20" max="1.00" step="0.05" value="0.45" />
+                </div>
+                <div class="field-row">
+                  <label for="tailHoldSlider">Final Scene Tail Hold (<span id="tailHoldVal">0.5s</span>)</label>
+                  <input id="tailHoldSlider" type="range" min="0.0" max="2.0" step="0.1" value="0.5" />
+                </div>
+              </div>
             </div>
 
             <!-- Separated Scene Cards Header -->
@@ -919,8 +929,19 @@
                 </div>
                 <div class="summary-tile">
                   <div class="summary-label">Output Format</div>
-                  <div id="summaryFormat" class="summary-val">1080×1920 • 24fps</div>
+                  <div id="summaryOutputFormat" class="summary-val">1080×1920 • 24fps MP4</div>
                 </div>
+              </div>
+
+              <div class="field-row" style="flex-direction:column;align-items:stretch;gap:4px;">
+                <label for="renderEngineSelect" style="font-size:11px;font-weight:600;color:var(--text-muted);">Render Engine</label>
+                <select id="renderEngineSelect" class="preset-select">
+                  <option value="hq_mp4">HQ Frame-by-Frame MP4 (Zero Dropped Frames — Recommended)</option>
+                  <option value="realtime_webm">Real-Time Safe Mode (MediaRecorder Fallback)</option>
+                </select>
+              </div>
+              <div id="renderEngineNote" class="info-note">
+                Checking WebCodecs H.264 + AAC support for frame-accurate offline MP4 export…
               </div>
 
               <button id="previewSyncedBtn" class="btn" style="width:100%;" disabled>
@@ -935,7 +956,7 @@
                 <div id="exportProgressBar" class="progress-fill"></div>
               </div>
               <div id="exportStatusText" class="export-status-text">Waiting for voiceover audio in Step 2…</div>
-              <a id="downloadExportLink" class="download-link" href="#" download="stickman-video-1080x1920.webm">Download Rendered Video</a>
+              <a id="downloadExportLink" class="download-link" href="#" download="stickman-video-1080x1920.mp4">Download Rendered Video</a>
             </div>
 
             <div class="panel-section">
@@ -991,8 +1012,6 @@
       const TTS_BASE_URL = (window.location && window.location.port === '8765')
         ? window.location.origin
         : 'http://localhost:8765';
-      const AI_BREATHING_ROOM_SEC = 0.25;
-
       /* =========================================================================
        * DYNAMIC ANIMATION REGISTRIES (SINGLE SOURCE OF TRUTH)
        * ========================================================================= */
@@ -1003,6 +1022,11 @@
       const SUPPORTED_OBJECTS = ['car', 'wall', 'crate', 'laptop', 'phone', 'battery', 'printer', 'server', 'airbag', 'robot_arm', 'stopwatch', 'rj45', 'cable', 'envelope', 'error_box', 'lightbulb', 'rocket', 'shield', 'coin_stack', 'coffee', 'router', 'brain'];
       const SUPPORTED_VFX = ['speedlines', 'smoke', 'sparkles', 'confetti', 'stop_sign', 'loading_spinner', 'exclamation', 'question', 'red_alert', 'checkmark', 'sweat_drop', 'lightning'];
       const SUPPORTED_BACKGROUNDS = ['grid_light', 'grid_warm', 'grid_night', 'danger_tint'];
+      const SUPPORTED_ENTERS = ['none', 'walk_in_left', 'walk_in_right', 'slide_left', 'slide_right', 'drop_in', 'pop'];
+      const SUPPORTED_OBJECT_MOTIONS = ['pop', 'slide_left', 'slide_right', 'drop', 'float', 'shake', 'spin', 'pulse', 'grow', 'fly_to'];
+      const SUPPORTED_BUBBLES = ['speech', 'thought', 'shout', 'code'];
+      const SUPPORTED_CAMERAS = ['static', 'zoom_in', 'zoom_out', 'pan_left', 'pan_right', 'shake_hit', 'beat2_zoom'];
+      const SUPPORTED_TRANSITIONS = ['cut', 'wipe', 'flash', 'zoom_punch', 'slide_left'];
 
       const STYLE = {
         paperBg: '#FAF7F0',
@@ -1034,7 +1058,7 @@
       };
 
       /* =========================================================================
-       * BUILT-IN PRESETS & JSON TEMPLATE (KURCOR AS PERMANENT MAIN CHARACTER)
+       * BUILT-IN PRESETS & JSON TEMPLATE (KURCOR MULTI-BEAT CHOREOGRAPHY)
        * ========================================================================= */
       const JSON_TEMPLATE = {
         title: 'Kurcor & RJ45 Panic',
@@ -1042,51 +1066,81 @@
           {
             duration: 6,
             background: 'danger_tint',
-            caption: 'Biglang nag-down ang server sa office—panic mode agad si Kurcor!',
+            camera: 'shake_hit',
+            transition: 'flash',
+            caption: 'Biglang nag-down ang server sa office! | Panic mode agad si Kurcor!',
             actors: [
-              { character: 'kurcor', x: 0.34, y: 0.58, prop: 'none', pose: 'panic', emotion: 'shocked' }
+              {
+                character: 'kurcor', x: 0.32, y: 0.59, prop: 'none', pose: 'talk', emotion: 'confused',
+                enter: 'walk_in_left',
+                beat2: { pose: 'panic', emotion: 'shocked' }
+              }
             ],
             objects: [
-              { type: 'server', x: 0.72, y: 0.54, color: '#ef4444' },
-              { type: 'error_box', x: 0.54, y: 0.36, color: '#ef4444' }
+              { type: 'server', x: 0.72, y: 0.56, color: '#ef4444', motion: 'shake', label: 'OFFLINE' },
+              { type: 'error_box', x: 0.54, y: 0.37, color: '#ef4444', motion: 'drop', at: 0.42, label: 'ERROR 503' }
+            ],
+            bubbles: [
+              { text: 'Wait lang?!', x: 0.34, y: 0.34, at: 0.45, until: 0.96, style: 'shout', tail: 'left' }
             ],
             vfx: ['red_alert', 'exclamation', 'sweat_drop']
           },
           {
             duration: 6,
             background: 'grid_warm',
-            caption: 'Hulaan mo kung ano ang sira—isang maluwag na RJ45 cable lang pala!',
+            camera: 'beat2_zoom',
+            transition: 'wipe',
+            caption: 'Hulaan mo kung ano ang sira... | Isang maluwag na RJ45 cable lang pala!',
             actors: [
-              { character: 'kurcor', x: 0.32, y: 0.59, prop: 'glasses', pose: 'facepalm', emotion: 'confused' }
+              {
+                character: 'kurcor', x: 0.30, y: 0.59, prop: 'glasses', pose: 'thinking', emotion: 'confused',
+                enter: 'slide_left',
+                moveTo: { x: 0.38, y: 0.59, at: 0.48, dur: 0.6 },
+                beat2: { pose: 'facepalm', emotion: 'tired' }
+              }
             ],
             objects: [
-              { type: 'rj45', x: 0.72, y: 0.44, color: '#38bdf8' },
-              { type: 'router', x: 0.70, y: 0.64, color: '#f97316' }
+              { type: 'router', x: 0.72, y: 0.62, color: '#f97316', motion: 'pop', label: 'PORT 1' },
+              { type: 'rj45', x: 0.70, y: 0.42, color: '#38bdf8', motion: 'fly_to', toX: 0.70, toY: 0.52, at: 0.45, dur: 0.7, label: 'T568B' }
+            ],
+            bubbles: [
+              { text: 'ping 192.168.1.1', x: 0.46, y: 0.33, at: 0.12, until: 0.52, style: 'code', tail: 'none' }
             ],
             vfx: ['question']
           },
           {
             duration: 6,
             background: 'grid_light',
-            caption: 'Isaksak nang maayos hanggang mag-click—instant back online!',
+            camera: 'zoom_in',
+            transition: 'slide_left',
+            caption: 'Isaksak nang maayos hanggang mag-click— | Instant back online agad!',
             actors: [
-              { character: 'kurcor', x: 0.35, y: 0.59, prop: 'mic', pose: 'point_up', emotion: 'smug' }
+              {
+                character: 'kurcor', x: 0.34, y: 0.59, prop: 'mic', pose: 'point_up', emotion: 'smug',
+                enter: 'pop',
+                beat2: { pose: 'celebrate', emotion: 'laugh' }
+              }
             ],
             objects: [
-              { type: 'laptop', x: 0.72, y: 0.58, color: '#22c55e' },
-              { type: 'coffee', x: 0.52, y: 0.38, color: '#b45309' }
+              { type: 'laptop', x: 0.72, y: 0.58, color: '#22c55e', motion: 'pulse', label: 'ONLINE!' },
+              { type: 'coffee', x: 0.54, y: 0.38, color: '#b45309', motion: 'float', at: 0.48, label: 'CHILL' }
+            ],
+            bubbles: [
+              { text: 'CLICK! Done!', x: 0.36, y: 0.35, at: 0.48, until: 0.95, style: 'speech', tail: 'left' }
             ],
             vfx: ['lightning', 'checkmark']
           },
           {
             duration: 6,
             background: 'grid_light',
-            caption: 'Save this tip para hindi ka mag-panic next time! I-comment ang experience mo!',
+            camera: 'zoom_out',
+            transition: 'zoom_punch',
+            caption: 'Save this tip para hindi ka mag-panic next time! | I-comment ang experience mo!',
             actors: [
-              { character: 'kurcor', x: 0.34, y: 0.59, prop: 'none', pose: 'celebrate', emotion: 'laugh' },
-              { character: 'npc', x: 0.68, y: 0.59, color: '#facc15', prop: 'crown', pose: 'wave', emotion: 'happy' }
+              { character: 'kurcor', x: 0.34, y: 0.59, prop: 'none', pose: 'celebrate', emotion: 'laugh', enter: 'walk_in_left' },
+              { character: 'npc', x: 0.70, y: 0.59, color: '#facc15', prop: 'crown', pose: 'wave', emotion: 'happy', enter: 'walk_in_right' }
             ],
-            objects: [{ type: 'rocket', x: 0.51, y: 0.37, color: '#ef4444' }],
+            objects: [{ type: 'rocket', x: 0.52, y: 0.37, color: '#ef4444', motion: 'float', label: 'PRO TIP' }],
             vfx: ['confetti', 'sparkles']
           }
         ]
@@ -1153,6 +1207,10 @@
         voTab: 'ai',
         ttsProvider: 'elevenlabs',
         uploadSubMode: 'full',
+        sceneBreathingRoom: 0.45,
+        tailHold: 0.5,
+        renderEngine: 'hq_mp4',
+        webCodecsSupport: null,
         ttsOnline: false,
         ttsGenerating: false,
         ttsGeneratingSceneIdx: -1,
@@ -1170,9 +1228,14 @@
         miniAudioSource: null,
         miniPlayingTarget: null,
         exporting: false,
+        exportMode: null,
         exportCancelRequested: false,
         exportRecorder: null,
         exportPerfStart: 0,
+        exportAudioStartTime: 0,
+        exportTotalDuration: 0,
+        exportVideoTrack: null,
+        exportLastFrameIdx: -1,
         exportAudioCtx: null,
         exportActiveSources: [],
         exportBlobUrl: null
@@ -1223,7 +1286,7 @@
       const voPaneMic = document.getElementById('voPaneMic');
       const voPaneUpload = document.getElementById('voPaneUpload');
 
-      // Tab A: AI Voice (ElevenLabs + Local Edge-TTS)
+      // Tab A: AI Voice (ElevenLabs Cloud + Local Edge-TTS)
       const providerElBtn = document.getElementById('providerElBtn');
       const providerLocalBtn = document.getElementById('providerLocalBtn');
       const elProviderPanel = document.getElementById('elProviderPanel');
@@ -1244,7 +1307,6 @@
       const elSpeedSlider = document.getElementById('elSpeedSlider');
       const elSpeedVal = document.getElementById('elSpeedVal');
       const elCharEstimate = document.getElementById('elCharEstimate');
-
       const ttsHealthBar = document.getElementById('ttsHealthBar');
       const ttsHealthText = document.getElementById('ttsHealthText');
       const recheckTtsBtn = document.getElementById('recheckTtsBtn');
@@ -1283,6 +1345,12 @@
       const audioOffset = document.getElementById('audioOffset');
       const audioOffsetVal = document.getElementById('audioOffsetVal');
 
+      // Scene Pacing Sliders
+      const breathingRoomSlider = document.getElementById('breathingRoomSlider');
+      const breathingRoomVal = document.getElementById('breathingRoomVal');
+      const tailHoldSlider = document.getElementById('tailHoldSlider');
+      const tailHoldVal = document.getElementById('tailHoldVal');
+
       const sceneCardsCount = document.getElementById('sceneCardsCount');
       const step2TotalDurBadge = document.getElementById('step2TotalDurBadge');
       const sceneCardsList = document.getElementById('sceneCardsList');
@@ -1291,6 +1359,9 @@
       const summaryScenes = document.getElementById('summaryScenes');
       const summaryDuration = document.getElementById('summaryDuration');
       const summaryVoMode = document.getElementById('summaryVoMode');
+      const summaryOutputFormat = document.getElementById('summaryOutputFormat');
+      const renderEngineSelect = document.getElementById('renderEngineSelect');
+      const renderEngineNote = document.getElementById('renderEngineNote');
       const previewSyncedBtn = document.getElementById('previewSyncedBtn');
       const finalizeStep3Btn = document.getElementById('finalizeStep3Btn');
       const exportProgressBar = document.getElementById('exportProgressBar');
@@ -1877,29 +1948,93 @@
       }
 
       /* =========================================================================
-       * DATA-DRIVEN ACTORS (16 POSES), OBJECTS (22 TYPES), VFX (12 TYPES)
+       * DATA-DRIVEN ACTORS (MULTI-BEAT CHOREOGRAPHY), OBJECTS (MOTION + LABELS),
+       * SPEECH BUBBLES & VFX
        * ========================================================================= */
-      function renderDataActor(c, actor, st, idx) {
-        const ax = (actor.x <= 1.5 ? actor.x * WIDTH : actor.x);
-        const cy = (actor.y <= 1.5 ? actor.y * HEIGHT : actor.y);
-        const sc = actor.scale || 0.96, feetY = cy + 215 * sc;
-        const facing = actor.facing || (actor.x > 0.62 ? -1 : 1);
-        const pose = (actor.pose || 'idle').toLowerCase(), t = st + idx * 0.27;
+      function renderDataActor(c, actor, st, idx, sceneDur = 8, beatInfo = null) {
+        const dur = Math.max(0.5, Number(sceneDur) || 8);
+        const normT = clamp(st / dur, 0, 1);
+        const defaultBeat2At = beatInfo ? beatInfo.beat2Start : 0.5;
+        const b2 = (actor.beat2 && typeof actor.beat2 === 'object') ? actor.beat2 : null;
+        const beat2At = (b2 && Number.isFinite(Number(b2.at))) ? clamp(Number(b2.at), 0.05, 0.95) : defaultBeat2At;
+        const inBeat2 = Boolean(b2 && normT >= beat2At);
+        const beat2PopAge = inBeat2 ? Math.max(0, st - beat2At * dur) : 99;
+
+        // Base coordinates
+        let ax = (actor.x <= 1.5 ? actor.x * WIDTH : actor.x);
+        let cy = (actor.y <= 1.5 ? actor.y * HEIGHT : actor.y);
+        let sc = actor.scale || 0.96;
+        let facing = (inBeat2 && (b2.facing === 1 || b2.facing === -1)) ? b2.facing : (actor.facing || (actor.x > 0.62 ? -1 : 1));
+        let pose = ((inBeat2 && b2.pose) ? b2.pose : (actor.pose || 'idle')).toLowerCase();
         const character = (actor.character || 'kurcor').toLowerCase();
-        const emotion = actor.emotion ? String(actor.emotion).toLowerCase() : null;
+        const rawEmotion = (inBeat2 && b2.emotion) ? b2.emotion : actor.emotion;
+        const emotion = rawEmotion ? String(rawEmotion).toLowerCase() : null;
+        const activeProp = (inBeat2 && b2.prop) ? b2.prop : (actor.prop || 'none');
+        const activeColor = (inBeat2 && b2.color) ? b2.color : (actor.color || null);
+
+        // Mid-scene moveTo choreography
+        let movingWalk = false;
+        if (actor.moveTo && typeof actor.moveTo === 'object') {
+          const mtAt = Number.isFinite(Number(actor.moveTo.at)) ? clamp(Number(actor.moveTo.at), 0, 0.95) : defaultBeat2At;
+          const mtStart = mtAt * dur;
+          const mtDur = Math.max(0.15, Number(actor.moveTo.dur) || 0.8);
+          const targetX = Number.isFinite(Number(actor.moveTo.x)) ? (actor.moveTo.x <= 1.5 ? actor.moveTo.x * WIDTH : actor.moveTo.x) : ax;
+          const targetY = Number.isFinite(Number(actor.moveTo.y)) ? (actor.moveTo.y <= 1.5 ? actor.moveTo.y * HEIGHT : actor.moveTo.y) : cy;
+          if (st >= mtStart) {
+            const mp = easeInOutCubic(invLerp(mtStart, mtStart + mtDur, st));
+            if (mp < 0.99 && Math.abs(targetX - ax) > 12) {
+              movingWalk = true;
+              facing = targetX >= ax ? 1 : -1;
+            }
+            ax = lerp(ax, targetX, mp);
+            cy = lerp(cy, targetY, mp);
+          }
+        }
+
+        // Scene entrance animation (first 0.65s)
+        const enter = (actor.enter || 'none').toLowerCase();
+        const enterDur = 0.65;
+        let enterWalking = false;
+        if (enter !== 'none' && st < enterDur) {
+          const ep = invLerp(0, enterDur, st);
+          const eased = easeOutCubic(ep);
+          if (enter === 'walk_in_left') {
+            ax = lerp(-150, ax, eased);
+            facing = 1;
+            enterWalking = ep < 0.96;
+          } else if (enter === 'walk_in_right') {
+            ax = lerp(WIDTH + 150, ax, eased);
+            facing = -1;
+            enterWalking = ep < 0.96;
+          } else if (enter === 'slide_left') {
+            ax = lerp(ax - 380, ax, eased);
+          } else if (enter === 'slide_right') {
+            ax = lerp(ax + 380, ax, eased);
+          } else if (enter === 'drop_in') {
+            cy = lerp(cy - 500, cy, easeOutBack(ep));
+          } else if (enter === 'pop') {
+            sc *= Math.max(0.05, easeOutBack(ep));
+          }
+        }
+
+        const effectivePose = (enterWalking || (movingWalk && pose !== 'run' && pose !== 'faint' && pose !== 'sit')) ? 'walk' : pose;
+        const feetY = cy + 215 * sc;
+        const t = st + idx * 0.27;
+        const beat2Bounce = beat2PopAge < 0.22 ? Math.sin((beat2PopAge / 0.22) * Math.PI) * -22 : 0;
+
         let p = {
-          x: ax, y: feetY, scale: sc, facing, character, emotion, prop: actor.prop || 'none', propColor: actor.color || null, t,
-          lean: 0, bounce: Math.sin(t * 4) * 5, bodyRotate: 0, headTilt: Math.sin(t * 2.4) * 0.04,
+          x: ax, y: feetY, scale: sc, facing, character, emotion, prop: activeProp, propColor: activeColor, t,
+          lean: 0, bounce: Math.sin(t * 4) * 5 + beat2Bounce, bodyRotate: 0, headTilt: Math.sin(t * 2.4) * 0.04,
           eyeLookX: 0, eyeLookY: 0, blink: (t % 3.4) > 3.26, dizzyEyes: false, mouth: 'smile',
           lShoulder: -0.35, lElbow: 0.35, rShoulder: 0.35, rElbow: 0.35,
           lHip: -0.2, lKnee: 0.08, rHip: 0.2, rKnee: 0.08, showSeat: false
         };
         let postDraw = null;
 
-        switch (pose) {
-          case 'idle': p.bounce = Math.sin(t * 3.5) * 6; p.lShoulder = -0.35 + Math.sin(t * 2) * 0.06; p.rShoulder = 0.35 - Math.sin(t * 2) * 0.06; break;
-          case 'talk': p.mouth = 'talk'; p.bounce = Math.sin(t * 6) * 5; p.headTilt = Math.sin(t * 5) * 0.08; p.lShoulder = -0.5 + Math.sin(t * 7) * 0.3; p.lElbow = 0.95; p.rShoulder = 1.05 + Math.cos(t * 7) * 0.35; p.rElbow = 0.85; break;
-          case 'walk': { const wc = t * 9.5; p.lean = 0.09; p.bounce = Math.abs(Math.sin(wc)) * -18; p.lShoulder = Math.sin(wc) * 0.65; p.rShoulder = -Math.sin(wc) * 0.65; p.lHip = -Math.sin(wc) * 0.45; p.lKnee = Math.max(0, Math.sin(wc)) * 0.45; p.rHip = Math.sin(wc) * 0.45; p.rKnee = Math.max(0, -Math.sin(wc)) * 0.45; break; }
+        switch (effectivePose) {
+          case 'idle': p.bounce = Math.sin(t * 3.5) * 6 + beat2Bounce; p.lShoulder = -0.35 + Math.sin(t * 2) * 0.06; p.rShoulder = 0.35 - Math.sin(t * 2) * 0.06; break;
+          case 'talk': p.mouth = 'talk'; p.bounce = Math.sin(t * 6) * 5 + beat2Bounce; p.headTilt = Math.sin(t * 5) * 0.08; p.lShoulder = -0.5 + Math.sin(t * 7) * 0.3; p.lElbow = 0.95; p.rShoulder = 1.05 + Math.cos(t * 7) * 0.35; p.rElbow = 0.85; break;
+          case 'walk': { const wc = t * 10.5; p.lean = 0.09; p.bounce = Math.abs(Math.sin(wc)) * -18; p.lShoulder = Math.sin(wc) * 0.65; p.rShoulder = -Math.sin(wc) * 0.65; p.lHip = -Math.sin(wc) * 0.45; p.lKnee = Math.max(0, Math.sin(wc)) * 0.45; p.rHip = Math.sin(wc) * 0.45; p.rKnee = Math.max(0, -Math.sin(wc)) * 0.45; break; }
           case 'run': { const rc = t * 14; p.lean = 0.24; p.bounce = Math.abs(Math.sin(rc)) * -32; p.mouth = 'focus'; p.lShoulder = Math.sin(rc) * 1.05; p.lElbow = 1.25; p.rShoulder = -Math.sin(rc) * 1.05; p.rElbow = 1.25; p.lHip = -Math.sin(rc) * 0.72; p.lKnee = Math.max(0, Math.sin(rc)) * 0.95; p.rHip = Math.sin(rc) * 0.72; p.rKnee = Math.max(0, -Math.sin(rc)) * 0.95; break; }
           case 'panic': p.x += Math.sin(t * 36) * 9; p.lean = -0.06 + Math.sin(t * 22) * 0.07; p.bounce = Math.abs(Math.sin(t * 18)) * -20; p.headTilt = Math.sin(t * 26) * 0.14; p.blink = false; p.mouth = 'panic'; p.lShoulder = -2.45 + Math.sin(t * 28) * 0.22; p.lElbow = -0.65; p.rShoulder = 2.45 - Math.sin(t * 28) * 0.22; p.rElbow = 0.65; p.lHip = -0.32 + Math.sin(t * 18) * 0.1; p.rHip = 0.32 - Math.sin(t * 18) * 0.1; break;
           case 'juggle': {
@@ -1914,7 +2049,8 @@
             break;
           }
           case 'faint': {
-            const collapse = easeOutCubic(invLerp(0, 0.9, st));
+            const collapseStart = inBeat2 ? beat2At * dur : 0;
+            const collapse = easeOutCubic(invLerp(collapseStart, collapseStart + 0.9, st));
             p.bodyRotate = -1.32 * collapse; p.y = feetY + 12 * collapse; p.bounce = 0; p.dizzyEyes = true; p.mouth = 'open';
             p.lShoulder = -1.9 * collapse; p.lElbow = 0.4; p.rShoulder = 1.5 * collapse; p.rElbow = 0.5; p.lHip = -0.1; p.rHip = 0.15;
             postDraw = () => {
@@ -1923,9 +2059,9 @@
             };
             break;
           }
-          case 'point_down': p.lean = 0.14; p.bounce = Math.sin(t * 6) * 6; p.eyeLookX = 0.6; p.eyeLookY = 0.7; p.lShoulder = -0.45; p.lElbow = 0.9; p.rShoulder = 0.75 + Math.sin(t * 7) * 0.12; p.rElbow = -0.15; break;
-          case 'point_up': p.lean = -0.06; p.bounce = Math.sin(t * 6) * 6; p.headTilt = -0.12 + Math.sin(t * 4) * 0.04; p.eyeLookX = 0.35; p.eyeLookY = -0.85; p.lShoulder = -0.42; p.lElbow = 0.85; p.rShoulder = 2.68 + Math.sin(t * 8) * 0.12; p.rElbow = 0.18 + Math.sin(t * 8) * 0.08; break;
-          case 'wave': { const wv = Math.sin(t * 11) * 0.34; p.bounce = Math.sin(t * 5) * 6; p.headTilt = 0.08 + Math.sin(t * 4) * 0.04; p.lShoulder = -0.4; p.lElbow = 0.45; p.rShoulder = 2.4 + wv; p.rElbow = 0.55 + wv * 0.4; break; }
+          case 'point_down': p.lean = 0.14; p.bounce = Math.sin(t * 6) * 6 + beat2Bounce; p.eyeLookX = 0.6; p.eyeLookY = 0.7; p.lShoulder = -0.45; p.lElbow = 0.9; p.rShoulder = 0.75 + Math.sin(t * 7) * 0.12; p.rElbow = -0.15; break;
+          case 'point_up': p.lean = -0.06; p.bounce = Math.sin(t * 6) * 6 + beat2Bounce; p.headTilt = -0.12 + Math.sin(t * 4) * 0.04; p.eyeLookX = 0.35; p.eyeLookY = -0.85; p.lShoulder = -0.42; p.lElbow = 0.85; p.rShoulder = 2.68 + Math.sin(t * 8) * 0.12; p.rElbow = 0.18 + Math.sin(t * 8) * 0.08; break;
+          case 'wave': { const wv = Math.sin(t * 11) * 0.34; p.bounce = Math.sin(t * 5) * 6 + beat2Bounce; p.headTilt = 0.08 + Math.sin(t * 4) * 0.04; p.lShoulder = -0.4; p.lElbow = 0.45; p.rShoulder = 2.4 + wv; p.rElbow = 0.55 + wv * 0.4; break; }
           case 'celebrate': { const jump = Math.abs(Math.sin(t * 8.5)); p.bounce = -jump * 42; p.mouth = 'open'; p.headTilt = Math.sin(t * 8.5) * 0.08; p.lShoulder = -2.65 + Math.sin(t * 12) * 0.18; p.lElbow = -0.2; p.rShoulder = 2.65 - Math.sin(t * 12) * 0.18; p.rElbow = 0.2; p.lHip = -0.32 - jump * 0.18; p.rHip = 0.32 + jump * 0.18; break; }
           case 'sit': p.showSeat = true; p.bounce = 38 + Math.sin(t * 4) * 3; p.lean = 0.06; p.lHip = 1.25; p.lKnee = 1.22; p.rHip = 1.15; p.rKnee = 1.12; p.lShoulder = 0.6 + Math.sin(t * 10) * 0.12; p.lElbow = 1.05; p.rShoulder = 0.78 + Math.cos(t * 10) * 0.12; p.rElbow = 0.95; break;
           case 'shove': { const push = Math.sin(t * 7.5); p.lean = 0.22 + push * 0.08; p.bounce = Math.abs(push) * -8; p.mouth = 'focus'; p.lShoulder = 1.35 + push * 0.25; p.lElbow = 0.25 - push * 0.2; p.rShoulder = 1.55 + push * 0.25; p.rElbow = 0.18 - push * 0.2; p.lHip = -0.45; p.rHip = 0.35; p.rKnee = 0.32; break; }
@@ -1942,12 +2078,11 @@
             break;
           case 'facepalm': {
             const sigh = Math.sin(t * 3.2);
-            p.lean = 0.12 + sigh * 0.03; p.bounce = 8 + sigh * 4; p.headTilt = 0.24 + sigh * 0.04;
+            p.lean = 0.12 + sigh * 0.03; p.bounce = 8 + sigh * 4 + beat2Bounce; p.headTilt = 0.24 + sigh * 0.04;
             p.blink = true; p.mouth = 'tired';
             p.lShoulder = -0.42; p.lElbow = 0.45;
             p.rShoulder = 1.82; p.rElbow = 1.58;
             postDraw = (joints) => {
-              // Flat cartoon palm resting on forehead/eyes
               const px = joints.headX + 26 * sc * facing, py = joints.headY - 6 * sc;
               c.save(); c.translate(px, py); c.rotate(0.18 * facing);
               drawRoundedRect(c, -15 * sc, -22 * sc, 30 * sc, 42 * sc, 12 * sc, STYLE.white, STYLE.ink, 8 * sc);
@@ -1957,13 +2092,12 @@
           }
           case 'typing': {
             const tap = t * 22;
-            p.lean = 0.16; p.bounce = 14 + Math.sin(t * 11) * 3; p.headTilt = 0.12;
+            p.lean = 0.16; p.bounce = 14 + Math.sin(t * 11) * 3 + beat2Bounce; p.headTilt = 0.12;
             p.eyeLookX = 0.65; p.eyeLookY = 0.45; p.mouth = 'focus';
             p.lShoulder = 0.62 + Math.sin(tap) * 0.16; p.lElbow = 1.12 + Math.cos(tap) * 0.14;
             p.rShoulder = 0.86 + Math.cos(tap) * 0.16; p.rElbow = 1.02 + Math.sin(tap) * 0.14;
             p.lHip = -0.18; p.rHip = 0.22;
             postDraw = (joints) => {
-              // Crisp flat comic click-clack action ticks near hands
               const hx = joints.rHandX + 18 * sc * facing, hy = joints.rHandY - 22 * sc;
               if (Math.floor(t * 12) % 2 === 0) {
                 drawInkLine(c, hx - 14 * sc, hy - 6 * sc, hx - 2 * sc, hy - 18 * sc, 5.5 * sc, STYLE.ink);
@@ -1978,13 +2112,76 @@
         }
         const joints = drawStickman(c, p);
         if (postDraw) postDraw(joints);
+        return { x: ax, y: cy, headX: joints.headX, headY: joints.headY };
       }
 
-      function renderDataObject(c, obj, st, idx) {
-        const ox = obj.x <= 1.5 ? obj.x * WIDTH : obj.x, oy = obj.y <= 1.5 ? obj.y * HEIGHT : obj.y;
+      function drawObjectDiegeticLabel(c, text, accentCol, objType = '') {
+        if (!text) return;
+        const clean = String(text).trim().slice(0, 22);
+        if (!clean) return;
+        c.save();
+        c.font = '900 28px "Arial Black", "Trebuchet MS", sans-serif';
+        const tw = c.measureText(clean).width;
+        const padX = 20, bw = Math.max(96, tw + padX * 2), bh = 48;
+        const tallTypes = ['router', 'server', 'phone', 'wall', 'rocket'];
+        const ly = tallTypes.includes(objType) ? -186 : -158;
+        drawRoundedRect(c, -bw / 2, ly - bh / 2, bw, bh, 14, STYLE.white, STYLE.ink, 8);
+        // Tiny left accent dot in object color
+        drawCircle(c, -bw / 2 + 18, ly, 7, accentCol || STYLE.accentYellow, STYLE.ink, 3);
+        c.fillStyle = STYLE.ink;
+        c.textAlign = 'center';
+        c.textBaseline = 'middle';
+        c.fillText(clean, 6, ly + 1);
+        c.restore();
+      }
+
+      function renderDataObject(c, obj, st, idx, sceneDur = 8) {
+        const dur = Math.max(0.5, Number(sceneDur) || 8);
+        const atNorm = Number.isFinite(Number(obj.at)) ? clamp(Number(obj.at), 0, 0.95) : 0;
+        const appearSec = atNorm * dur;
+        if (st < appearSec) return;
+
+        const ot = st - appearSec;
+        let ox = obj.x <= 1.5 ? obj.x * WIDTH : obj.x;
+        let oy = obj.y <= 1.5 ? obj.y * HEIGHT : obj.y;
         const sc = obj.scale || 1.0, col = obj.color || STYLE.desktopBlue, t = st + idx * 0.31;
-        const pop = easeOutBack(invLerp(0, 0.38, st)), type = (obj.type || 'crate').toLowerCase();
-        c.save(); c.translate(ox, oy); c.scale(sc * pop, sc * pop);
+        const motion = (obj.motion || 'pop').toLowerCase();
+        const type = (obj.type || 'crate').toLowerCase();
+
+        let effScale = sc * easeOutBack(invLerp(0, 0.36, ot));
+        let rot = 0;
+
+        if (motion === 'slide_left') {
+          ox = lerp(ox - 340, ox, easeOutCubic(invLerp(0, 0.45, ot)));
+          effScale = sc;
+        } else if (motion === 'slide_right') {
+          ox = lerp(ox + 340, ox, easeOutCubic(invLerp(0, 0.45, ot)));
+          effScale = sc;
+        } else if (motion === 'drop') {
+          oy = lerp(oy - 380, oy, easeOutBack(invLerp(0, 0.46, ot)));
+          effScale = sc;
+        } else if (motion === 'float') {
+          oy += Math.sin(t * 3.8) * 14;
+        } else if (motion === 'shake') {
+          ox += Math.sin(t * 34) * 8;
+          oy += Math.cos(t * 28) * 4;
+        } else if (motion === 'spin') {
+          rot = ot * 2.4;
+        } else if (motion === 'pulse') {
+          effScale *= (1 + Math.sin(t * 6.5) * 0.09);
+        } else if (motion === 'grow') {
+          const gp = easeOutCubic(invLerp(0, Math.max(0.5, dur - appearSec), ot));
+          effScale = sc * lerp(0.58, 1.18, gp);
+        } else if (motion === 'fly_to') {
+          const flyDur = Math.max(0.2, Number(obj.dur) || 0.7);
+          const toX = Number.isFinite(Number(obj.toX)) ? (obj.toX <= 1.5 ? obj.toX * WIDTH : obj.toX) : ox;
+          const toY = Number.isFinite(Number(obj.toY)) ? (obj.toY <= 1.5 ? obj.toY * HEIGHT : obj.toY) : oy;
+          const fp = easeInOutCubic(invLerp(0, flyDur, ot));
+          ox = lerp(ox, toX, fp);
+          oy = lerp(oy, toY, fp) - Math.sin(fp * Math.PI) * 54;
+        }
+
+        c.save(); c.translate(ox, oy); c.rotate(rot); c.scale(effScale, effScale);
         switch (type) {
           case 'car':
             c.translate(0, Math.sin(t * 16) * 3);
@@ -2224,6 +2421,10 @@
             break;
           }
         }
+        if (obj.label) {
+          if (rot) c.rotate(-rot);
+          drawObjectDiegeticLabel(c, obj.label, col, type);
+        }
         c.restore();
       }
 
@@ -2275,14 +2476,18 @@
             c.restore();
           } else if (v === 'exclamation') {
             const target = actors && actors[0] ? actors[0] : { x: 0.5, y: 0.55 };
-            const ex = (target.x <= 1.5 ? target.x * WIDTH : target.x) + 125, ey = (target.y <= 1.5 ? target.y * HEIGHT : target.y) - 240;
+            const baseX = Number.isFinite(target.headX) ? target.headX : (target.x <= 1.5 ? target.x * WIDTH : target.x);
+            const baseY = Number.isFinite(target.headY) ? target.headY : (target.y <= 1.5 ? target.y * HEIGHT - 150 : target.y - 150);
+            const ex = baseX + 135, ey = baseY - 95;
             const pop = easeOutBack(invLerp(0, 0.25, st));
             c.save(); c.translate(clamp(ex, 160, WIDTH - 140), clamp(ey, 330, 960)); c.rotate(Math.sin(st * 14) * 0.08); c.scale(pop, pop);
             drawRoundedRect(c, -22, -74, 44, 96, 14, STYLE.accentYellow, STYLE.ink, 10); drawCircle(c, 0, 52, 20, STYLE.accentRed, STYLE.ink, 10);
             c.restore();
           } else if (v === 'question') {
             const target = actors && actors[0] ? actors[0] : { x: 0.5, y: 0.55 };
-            const qx = (target.x <= 1.5 ? target.x * WIDTH : target.x) + 120, qy = (target.y <= 1.5 ? target.y * HEIGHT : target.y) - 245;
+            const baseX = Number.isFinite(target.headX) ? target.headX : (target.x <= 1.5 ? target.x * WIDTH : target.x);
+            const baseY = Number.isFinite(target.headY) ? target.headY : (target.y <= 1.5 ? target.y * HEIGHT - 150 : target.y - 150);
+            const qx = baseX + 138, qy = baseY - 102;
             const pop = easeOutBack(invLerp(0, 0.28, st));
             c.save(); c.translate(clamp(qx, 160, WIDTH - 145), clamp(qy, 330, 960)); c.rotate(Math.sin(st * 6) * 0.1); c.scale(pop, pop);
             drawCircle(c, 0, 0, 56, STYLE.accentYellow, STYLE.ink, 10);
@@ -2291,7 +2496,9 @@
             c.restore();
           } else if (v === 'sweat_drop') {
             const target = actors && actors[0] ? actors[0] : { x: 0.5, y: 0.55 };
-            const sx = (target.x <= 1.5 ? target.x * WIDTH : target.x) - 102, sy = (target.y <= 1.5 ? target.y * HEIGHT : target.y) - 225;
+            const baseX = Number.isFinite(target.headX) ? target.headX : (target.x <= 1.5 ? target.x * WIDTH : target.x);
+            const baseY = Number.isFinite(target.headY) ? target.headY : (target.y <= 1.5 ? target.y * HEIGHT - 150 : target.y - 150);
+            const sx = baseX - 104, sy = baseY - 56;
             const drip = ((st * 1.4) % 1) * 28;
             c.save(); c.translate(clamp(sx, 110, WIDTH - 110), clamp(sy + drip, 330, 1020));
             c.beginPath(); c.moveTo(0, -34); c.quadraticCurveTo(28, 6, 22, 24); c.arc(0, 22, 22, 0.1, Math.PI - 0.1); c.quadraticCurveTo(-28, 6, 0, -34); c.closePath();
@@ -2329,17 +2536,140 @@
         }
       }
 
-      function renderDataScene(c, scene, st) {
+      function renderDataBubbles(c, bubbles, st, sceneDur = 8) {
+        if (!Array.isArray(bubbles) || !bubbles.length) return;
+        const dur = Math.max(0.5, Number(sceneDur) || 8);
+        const normT = clamp(st / dur, 0, 1);
+
+        for (let i = 0; i < bubbles.length; i++) {
+          const b = bubbles[i];
+          if (!b || !b.text) continue;
+          const at = Number.isFinite(Number(b.at)) ? clamp(Number(b.at), 0, 0.98) : 0.08;
+          const until = Number.isFinite(Number(b.until)) ? clamp(Number(b.until), at + 0.05, 1.0) : 0.98;
+          if (normT < at || normT > until) continue;
+
+          const ageSec = (normT - at) * dur;
+          const remSec = (until - normT) * dur;
+          const inPop = easeOutBack(invLerp(0, 0.22, ageSec));
+          const outScale = remSec < 0.14 ? easeOutCubic(remSec / 0.14) : 1;
+          const sc = Math.max(0.01, inPop * outScale);
+
+          const style = (b.style || 'speech').toLowerCase();
+          const tail = (b.tail || 'left').toLowerCase();
+          const text = String(b.text).trim();
+          const isCode = style === 'code';
+          const isShout = style === 'shout';
+          const isThought = style === 'thought';
+
+          c.save();
+          const fontSize = isCode ? 28 : (isShout ? 34 : 31);
+          c.font = isCode
+            ? `700 ${fontSize}px ui-monospace, "Cascadia Code", Menlo, monospace`
+            : `900 ${fontSize}px "Arial Black", "Trebuchet MS", system-ui, sans-serif`;
+
+          // Wrap lines neatly to fit inside 460px max width
+          const maxLineW = 420;
+          const words = text.split(/\s+/);
+          const lines = [];
+          let cur = '';
+          for (const w of words) {
+            const test = cur ? `${cur} ${w}` : w;
+            if (c.measureText(test).width > maxLineW && cur) { lines.push(cur); cur = w; }
+            else cur = test;
+          }
+          if (cur) lines.push(cur);
+          if (lines.length > 3) lines.length = 3;
+
+          const longestW = Math.max(...lines.map(l => c.measureText(l).width), 80);
+          const lineH = fontSize * 1.24;
+          const padX = isCode ? 28 : 32;
+          const padY = isCode ? 20 : 22;
+          const bw = clamp(longestW + padX * 2, 160, 500);
+          const bh = lines.length * lineH + padY * 2;
+
+          // Auto-clamp cleanly below y = 310 (clean top) and above y = 1360 (above captions)
+          const rawX = Number.isFinite(Number(b.x)) ? (b.x <= 1.5 ? b.x * WIDTH : b.x) : WIDTH * 0.5;
+          const rawY = Number.isFinite(Number(b.y)) ? (b.y <= 1.5 ? b.y * HEIGHT : b.y) : HEIGHT * 0.34;
+          const bx = clamp(rawX, 56 + bw / 2, WIDTH - 56 - bw / 2);
+          const by = clamp(rawY, 310 + bh / 2 + 12, 1360 - bh / 2 - 26);
+
+          c.translate(bx, by + Math.sin(st * 4 + i) * 3);
+          c.scale(sc, sc);
+
+          if (isShout) {
+            // Spiky flat-cel pale-yellow shout burst
+            const rx = bw / 2 + 24, ry = bh / 2 + 20, spikes = 16;
+            c.beginPath();
+            for (let k = 0; k < spikes * 2; k++) {
+              const a = (k / (spikes * 2)) * Math.PI * 2;
+              const mult = k % 2 === 0 ? 1.14 : 0.88;
+              const px = Math.cos(a) * rx * mult, py = Math.sin(a) * ry * mult;
+              if (k === 0) c.moveTo(px, py); else c.lineTo(px, py);
+            }
+            c.closePath();
+            c.fillStyle = '#FEF08A'; c.fill();
+            c.strokeStyle = STYLE.ink; c.lineWidth = 10; c.lineJoin = 'round'; c.stroke();
+          } else if (isThought) {
+            // Fluffy flat-cel cloud thought bubble
+            drawRoundedRect(c, -bw / 2, -bh / 2, bw, bh, Math.min(44, bh / 2), STYLE.white, STYLE.ink, 10);
+            if (tail === 'left' || tail === 'right') {
+              const dir = tail === 'left' ? -1 : 1;
+              drawCircle(c, dir * (bw * 0.24), bh / 2 + 20, 12, STYLE.white, STYLE.ink, 7);
+              drawCircle(c, dir * (bw * 0.34), bh / 2 + 44, 7.5, STYLE.white, STYLE.ink, 6);
+            }
+          } else if (isCode) {
+            // Dark monospace terminal pill
+            drawRoundedRect(c, -bw / 2, -bh / 2, bw, bh, 16, '#1E293B', STYLE.ink, 10);
+            drawRoundedRect(c, -bw / 2 + 12, -bh / 2 + 12, 10, bh - 24, 5, STYLE.kurcorCyan, null, 0);
+          } else {
+            // Classic white comic speech bubble with optional left/right tail
+            if (tail === 'left' || tail === 'right') {
+              const dir = tail === 'left' ? -1 : 1;
+              c.beginPath();
+              c.moveTo(dir * (bw * 0.16), bh / 2 - 6);
+              c.lineTo(dir * (bw * 0.32), bh / 2 + 34);
+              c.lineTo(dir * (bw * 0.04), bh / 2 - 4);
+              c.closePath();
+              c.fillStyle = STYLE.white; c.fill();
+              c.strokeStyle = STYLE.ink; c.lineWidth = 10; c.lineJoin = 'round'; c.stroke();
+            }
+            drawRoundedRect(c, -bw / 2, -bh / 2, bw, bh, 24, STYLE.white, STYLE.ink, 10);
+            // Mask inner stroke seam above the tail
+            if (tail === 'left' || tail === 'right') {
+              const dir = tail === 'left' ? -1 : 1;
+              c.beginPath();
+              c.moveTo(dir * (bw * 0.15), bh / 2 - 2);
+              c.lineTo(dir * (bw * 0.28), bh / 2 + 24);
+              c.lineTo(dir * (bw * 0.05), bh / 2 - 2);
+              c.closePath();
+              c.fillStyle = STYLE.white; c.fill();
+            }
+          }
+
+          c.fillStyle = isCode ? '#F8FAFC' : STYLE.ink;
+          c.textAlign = 'center';
+          c.textBaseline = 'middle';
+          const startY = -((lines.length - 1) * lineH) / 2;
+          for (let li = 0; li < lines.length; li++) {
+            c.fillText(lines[li], isCode ? 8 : 0, startY + li * lineH + 1);
+          }
+          c.restore();
+        }
+      }
+
+      function renderDataScene(c, scene, st, beatInfo = null) {
+        const dur = scene.duration || 8;
         drawGroundLine(c, 1390);
         const bgVfx = (scene.vfx || []).filter(v => v === 'confetti' || v === 'speedlines' || v === 'smoke');
         const fgVfx = (scene.vfx || []).filter(v => v !== 'confetti' && v !== 'speedlines' && v !== 'smoke');
         renderDataVfx(c, bgVfx, st, scene.actors);
-        (scene.objects || []).forEach((obj, idx) => renderDataObject(c, obj, st, idx));
+        (scene.objects || []).forEach((obj, idx) => renderDataObject(c, obj, st, idx, dur));
         const actors = (Array.isArray(scene.actors) && scene.actors.length)
           ? scene.actors
           : [{ character: 'kurcor', x: 0.5, y: 0.58, color: STYLE.kurcorNavy, prop: 'none', pose: 'talk', emotion: 'happy' }];
-        actors.forEach((actor, idx) => renderDataActor(c, actor, st, idx));
-        renderDataVfx(c, fgVfx, st, actors);
+        const liveActors = actors.map((actor, idx) => renderDataActor(c, actor, st, idx, dur, beatInfo));
+        renderDataVfx(c, fgVfx, st, liveActors);
+        renderDataBubbles(c, scene.bubbles, st, dur);
       }
 
       /* =========================================================================
@@ -2349,7 +2679,7 @@
         drawGroundLine(c, 1390);
         const enterP = easeOutCubic(invLerp(0, 1.35, st)), hostX = lerp(180, 540, enterP), walking = st < 1.35, walkCycle = st * 11, waveCycle = Math.sin(st * 11) * 0.32;
         if (st > 2.0) {
-          const pop1 = easeOutBack(invLerp(2.0, 2.55, st)), pop2 = easeOutBack(invLerp(2.4, 2.95, st)), pop3 = easeOutBack(invLerp(2.8, 3.35, st)), yRow = 480;
+          const pop1 = easeOutBack(invLerp(2.0, 2.55, st)), pop2 = easeOutBack(invLerp(2.4, 2.95, st)), pop3 = easeOutBack(invLerp(2.8, 3.35, st)), yRow = 520;
           c.save(); c.translate(225, yRow); c.scale(pop1, pop1);
           drawRoundedRect(c, -105, -75, 210, 150, 22, STYLE.white, STYLE.ink, 11); drawCircle(c, 0, -20, 26, STYLE.white, STYLE.ink, 8);
           c.beginPath(); c.arc(0, 44, 38, Math.PI, 0); c.strokeStyle = STYLE.ink; c.lineWidth = 8; c.stroke();
@@ -2368,7 +2698,7 @@
           if (st > 2.6) { drawArrow(c, 344, yRow - 16, 408, yRow - 16, STYLE.ink, 9); drawArrow(c, 408, yRow + 16, 344, yRow + 16, STYLE.ink, 9); }
           if (st > 3.1) { drawArrow(c, 672, yRow - 16, 736, yRow - 16, STYLE.ink, 9); drawArrow(c, 736, yRow + 16, 672, yRow + 16, STYLE.ink, 9); }
         }
-        [{ label: 'Batch', col: STYLE.batchBrown, x: 225, y: 680 }, { label: 'Desktop', col: STYLE.desktopBlue, x: 540, y: 680 }, { label: 'Mobile', col: STYLE.mobileGreen, x: 855, y: 680 }, { label: 'Network', col: STYLE.networkOrange, x: 225, y: 770 }, { label: 'Distributed', col: STYLE.distTeal, x: 540, y: 770 }, { label: 'RTOS', col: STYLE.rtosLime, x: 855, y: 770 }].forEach((item, idx) => {
+        [{ label: 'Batch', col: STYLE.batchBrown, x: 225, y: 745 }, { label: 'Desktop', col: STYLE.desktopBlue, x: 540, y: 745 }, { label: 'Mobile', col: STYLE.mobileGreen, x: 855, y: 745 }, { label: 'Network', col: STYLE.networkOrange, x: 225, y: 845 }, { label: 'Distributed', col: STYLE.distTeal, x: 540, y: 845 }, { label: 'RTOS', col: STYLE.rtosLime, x: 855, y: 845 }].forEach((item, idx) => {
           const t0 = 4.2 + idx * 0.25;
           if (st > t0) { const s = easeOutBack(invLerp(t0, t0 + 0.35, st)); c.save(); c.translate(item.x, item.y); c.scale(s, s); drawFlatBadge(c, 0, 0, item.label, item.col, item.col === STYLE.rtosLime ? STYLE.ink : STYLE.white, 30); c.restore(); }
         });
@@ -2561,21 +2891,62 @@
       const PRESET_RENDERERS = { os_1: renderOsScene1, os_2: renderOsScene2, os_3: renderOsScene3, os_4: renderOsScene4, os_5: renderOsScene5, os_6: renderOsScene6, os_7: renderOsScene7, os_8: renderOsScene8 };
 
       /* =========================================================================
-       * BOTTOM-CENTER COMIC CAPTIONS (ZERO TOP CANVAS TEXT!)
+       * WORD-PROPORTIONAL BEAT TIMING & TIKTOK-SAFE COMIC CAPTIONS
        * ========================================================================= */
-      function resolveSceneCaption(scene, localTime) {
-        const raw = (scene.caption || '').trim();
-        if (!raw) return null;
-        const dur = scene.duration || 8;
-        if (raw.includes('|')) {
-          const parts = raw.split('|').map(s => s.trim()).filter(Boolean);
-          if (parts.length > 1) {
-            const segDur = dur / parts.length;
-            const idx = clamp(Math.floor(localTime / segDur), 0, parts.length - 1);
-            return { text: parts[idx], beatLocal: localTime - idx * segDur };
-          }
+      function computeSceneBeats(scene) {
+        const dur = Math.max(0.5, Number(scene && scene.duration) || 8);
+        const raw = ((scene && scene.caption) || '').trim();
+        const parts = raw ? raw.split('|').map(s => s.trim()).filter(Boolean) : [];
+        if (parts.length <= 1) {
+          return {
+            parts: parts.length ? parts : [''],
+            segments: [{ text: parts[0] || '', start: 0, end: dur, duration: dur }],
+            beat2Start: 0.5,
+            beat2StartSec: dur * 0.5,
+            hasMultiBeat: false
+          };
         }
-        return { text: raw, beatLocal: localTime };
+        const weights = parts.map(p => Math.max(1, p.replace(/[^\w\s-]/g, '').trim().split(/\s+/).filter(Boolean).length));
+        const totalW = weights.reduce((a, b) => a + b, 0);
+        const minBeat = Math.min(0.25, dur / parts.length);
+        const rawDurs = weights.map(w => Math.max(minBeat, (w / totalW) * dur));
+        const rawSum = rawDurs.reduce((a, b) => a + b, 0);
+        const segments = [];
+        let cursor = 0;
+        for (let i = 0; i < parts.length; i++) {
+          const segDur = (i === parts.length - 1) ? Math.max(0.05, dur - cursor) : (rawDurs[i] / rawSum) * dur;
+          segments.push({ text: parts[i], start: cursor, end: cursor + segDur, duration: segDur });
+          cursor += segDur;
+        }
+        const beat2StartSec = segments[1] ? segments[1].start : dur * 0.5;
+        return {
+          parts,
+          segments,
+          beat2Start: clamp(beat2StartSec / dur, 0.08, 0.92),
+          beat2StartSec,
+          hasMultiBeat: true
+        };
+      }
+
+      function resolveSceneCaption(scene, localTime) {
+        const beats = computeSceneBeats(scene);
+        const raw = ((scene && scene.caption) || '').trim();
+        if (!raw) return { text: '', beatLocal: localTime, beatIndex: 0, beatProgress: 0, beat2Start: beats.beat2Start, beat2StartSec: beats.beat2StartSec, hasMultiBeat: false };
+        let segIdx = 0;
+        for (let i = 0; i < beats.segments.length; i++) {
+          if (localTime < beats.segments[i].end || i === beats.segments.length - 1) { segIdx = i; break; }
+        }
+        const seg = beats.segments[segIdx];
+        const beatLocal = Math.max(0, localTime - seg.start);
+        return {
+          text: seg.text,
+          beatLocal,
+          beatIndex: segIdx,
+          beatProgress: clamp(beatLocal / Math.max(0.05, seg.duration), 0, 1),
+          beat2Start: beats.beat2Start,
+          beat2StartSec: beats.beat2StartSec,
+          hasMultiBeat: beats.hasMultiBeat
+        };
       }
 
       function drawComicCaptions(c, captionInfo) {
@@ -2583,7 +2954,7 @@
         const { text, beatLocal } = captionInfo;
         const scale = lerp(0.92, 1.0, easeOutBack(invLerp(0, 0.2, beatLocal)));
         const maxWidth = WIDTH - 200;
-        let fontSize = 62;
+        let fontSize = 60;
         c.save(); c.textAlign = 'center'; c.textBaseline = 'middle';
         const wrapText = (size) => {
           c.font = `900 ${size}px "Arial Black", "Trebuchet MS", "Segoe UI", system-ui, sans-serif`;
@@ -2598,8 +2969,8 @@
           return lines;
         };
         let lines = wrapText(fontSize);
-        if (lines.length > 3) { fontSize = 52; lines = wrapText(fontSize); }
-        if (lines.length > 4) { fontSize = 44; lines = wrapText(fontSize); }
+        if (lines.length > 3) { fontSize = 50; lines = wrapText(fontSize); }
+        if (lines.length > 4) { fontSize = 42; lines = wrapText(fontSize); }
         const lineH = fontSize * 1.24, centerY = 1520, startY = centerY - ((lines.length - 1) * lineH) / 2;
         c.translate(WIDTH / 2, centerY); c.scale(scale, scale); c.translate(-WIDTH / 2, -centerY);
         c.lineJoin = 'round'; c.lineCap = 'round'; c.miterLimit = 2;
@@ -2612,8 +2983,13 @@
       }
 
       /* =========================================================================
-       * TIMELINE LOOKUP & MASTER 24FPS RENDERER
+       * TIMELINE LOOKUP, 2D CAMERA, TRANSITIONS & MASTER 24FPS RENDERER
        * ========================================================================= */
+      const transitionScratchCanvas = document.createElement('canvas');
+      transitionScratchCanvas.width = WIDTH;
+      transitionScratchCanvas.height = HEIGHT;
+      const transitionScratchCtx = transitionScratchCanvas.getContext('2d', { alpha: false });
+
       function recomputeTimelineMetrics() {
         let acc = 0;
         state.sceneStarts = state.scenes.map(s => {
@@ -2633,7 +3009,11 @@
         sceneCardsCount.textContent = String(state.scenes.length);
         step2TotalDurBadge.textContent = `Total: ${state.totalDuration.toFixed(2)}s`;
         summaryScenes.textContent = `${state.scenes.length} Scene${state.scenes.length === 1 ? '' : 's'}`;
-        summaryDuration.textContent = `${state.totalDuration.toFixed(2)} s`;
+        const exportTotal = state.totalDuration + (state.tailHold || 0);
+        summaryDuration.textContent = state.tailHold > 0
+          ? `${state.totalDuration.toFixed(2)}s (+${state.tailHold.toFixed(1)}s hold = ${exportTotal.toFixed(2)}s)`
+          : `${state.totalDuration.toFixed(2)} s`;
+        updateElCharEstimate();
       }
 
       function findSceneAtTime(t) {
@@ -2652,10 +3032,62 @@
         c.font = '800 30px "Trebuchet MS", "Segoe UI", system-ui, sans-serif';
         c.textAlign = 'left';
         c.textBaseline = 'middle';
-        c.fillStyle = bgKey === 'grid_night' ? 'rgba(248, 250, 252, 0.38)' : 'rgba(17, 17, 17, 0.30)';
-        // Placed cleanly in upper-left safe zone (below TikTok's 12% top bar, clear of right-hand icons & bottom captions)
+        c.fillStyle = bgKey === 'grid_night' ? 'rgba(248, 250, 252, 0.36)' : 'rgba(17, 17, 17, 0.28)';
+        // Upper-left TikTok-safe @Kurcor watermark (x = 144, y = 268)
         c.fillText('@Kurcor', 144, 268);
         c.restore();
+      }
+
+      function applyStageCamera(c, scene, localTime, beatInfo) {
+        const cam = (scene.camera || 'static').toLowerCase();
+        if (cam === 'static') return;
+        const dur = Math.max(0.5, scene.duration || 8);
+        const normT = clamp(localTime / dur, 0, 1);
+        const pivotX = WIDTH * 0.5, pivotY = HEIGHT * 0.48;
+        let zoom = 1, panX = 0, panY = 0;
+
+        if (cam === 'zoom_in') {
+          zoom = lerp(1.0, 1.12, easeInOutCubic(normT));
+        } else if (cam === 'zoom_out') {
+          zoom = lerp(1.12, 1.0, easeInOutCubic(normT));
+        } else if (cam === 'pan_left') {
+          zoom = 1.08;
+          panX = lerp(38, -38, easeInOutCubic(normT));
+        } else if (cam === 'pan_right') {
+          zoom = 1.08;
+          panX = lerp(-38, 38, easeInOutCubic(normT));
+        } else if (cam === 'shake_hit') {
+          const hitAge = localTime < 0.42 ? localTime : (beatInfo && Math.abs(localTime - beatInfo.beat2StartSec) < 0.38 ? Math.max(0, localTime - beatInfo.beat2StartSec) : 99);
+          if (hitAge < 0.42) {
+            const decay = 1 - hitAge / 0.42;
+            panX = Math.sin(hitAge * 58) * 18 * decay;
+            panY = Math.cos(hitAge * 47) * 13 * decay;
+            zoom = 1 + 0.04 * decay;
+          }
+        } else if (cam === 'beat2_zoom') {
+          const b2Sec = beatInfo ? beatInfo.beat2StartSec : dur * 0.5;
+          const zp = easeOutCubic(invLerp(b2Sec, b2Sec + 0.45, localTime));
+          zoom = lerp(1.0, 1.13, zp);
+          panY = lerp(0, -18, zp);
+        }
+
+        c.translate(pivotX + panX, pivotY + panY);
+        c.scale(zoom, zoom);
+        c.translate(-pivotX, -pivotY);
+      }
+
+      function renderSceneStageTo(targetCtx, scene, localTime, beatInfo) {
+        const bgKey = (scene.background && bgCanvases[scene.background]) ? scene.background : 'grid_light';
+        targetCtx.save();
+        applyStageCamera(targetCtx, scene, localTime, beatInfo);
+        targetCtx.drawImage(bgCanvases[bgKey], 0, 0);
+        if (scene.presetRenderer && PRESET_RENDERERS[scene.presetRenderer]) {
+          PRESET_RENDERERS[scene.presetRenderer](targetCtx, localTime);
+        } else {
+          renderDataScene(targetCtx, scene, localTime, beatInfo);
+        }
+        targetCtx.restore();
+        return bgKey;
       }
 
       function renderAtTime(rawTime) {
@@ -2664,21 +3096,67 @@
         const frameIdx = Math.floor(clamped * FPS);
         const quantizedTime = frameIdx / FPS;
         const { sceneIdx, localTime, scene } = findSceneAtTime(quantizedTime);
+        const captionInfo = resolveSceneCaption(scene, localTime);
+        const transition = (scene.transition || 'cut').toLowerCase();
+        const transDur = 0.25;
+        let bgKey = (scene.background && bgCanvases[scene.background]) ? scene.background : 'grid_light';
 
-        const bgKey = (scene.background && bgCanvases[scene.background]) ? scene.background : 'grid_light';
-        ctx.drawImage(bgCanvases[bgKey], 0, 0);
-        if (scene.presetRenderer && PRESET_RENDERERS[scene.presetRenderer]) PRESET_RENDERERS[scene.presetRenderer](ctx, localTime);
-        else renderDataScene(ctx, scene, localTime);
+        if (sceneIdx > 0 && localTime < transDur && transition !== 'cut') {
+          const p = easeInOutCubic(invLerp(0, transDur, localTime));
+          const prevScene = state.scenes[sceneIdx - 1];
+          const prevTime = Math.max(0, prevScene.duration - 0.02);
+          const prevBeat = resolveSceneCaption(prevScene, prevTime);
 
-        if (state.showWatermark) drawWatermark(ctx, bgKey);
-        if (state.showCaptions) drawComicCaptions(ctx, resolveSceneCaption(scene, localTime));
-
-        if (localTime > scene.duration - 0.16 && sceneIdx < state.scenes.length - 1) {
-          const barW = WIDTH * easeInOutCubic(invLerp(scene.duration - 0.16, scene.duration, localTime));
-          ctx.fillStyle = STYLE.ink;
-          ctx.fillRect(WIDTH - barW, HEIGHT - 14, barW, 14);
+          if (transition === 'wipe') {
+            renderSceneStageTo(ctx, prevScene, prevTime, prevBeat);
+            renderSceneStageTo(transitionScratchCtx, scene, localTime, captionInfo);
+            const wipeX = WIDTH * p;
+            ctx.save();
+            ctx.beginPath();
+            ctx.rect(0, 0, wipeX, HEIGHT);
+            ctx.clip();
+            ctx.drawImage(transitionScratchCanvas, 0, 0);
+            ctx.restore();
+            drawInkLine(ctx, wipeX, 0, wipeX, HEIGHT, 12, STYLE.ink);
+          } else if (transition === 'slide_left') {
+            renderSceneStageTo(transitionScratchCtx, prevScene, prevTime, prevBeat);
+            ctx.save();
+            ctx.drawImage(transitionScratchCanvas, -WIDTH * p, 0);
+            ctx.restore();
+            renderSceneStageTo(transitionScratchCtx, scene, localTime, captionInfo);
+            ctx.save();
+            ctx.drawImage(transitionScratchCanvas, WIDTH * (1 - p), 0);
+            ctx.restore();
+            drawInkLine(ctx, WIDTH * (1 - p), 0, WIDTH * (1 - p), HEIGHT, 12, STYLE.ink);
+          } else if (transition === 'zoom_punch') {
+            const z = lerp(1.16, 1.0, easeOutCubic(invLerp(0, transDur, localTime)));
+            ctx.save();
+            ctx.translate(WIDTH / 2, HEIGHT / 2);
+            ctx.scale(z, z);
+            ctx.translate(-WIDTH / 2, -HEIGHT / 2);
+            bgKey = renderSceneStageTo(ctx, scene, localTime, captionInfo);
+            ctx.restore();
+          } else if (transition === 'flash') {
+            bgKey = renderSceneStageTo(ctx, scene, localTime, captionInfo);
+            const flashAlpha = (1 - invLerp(0, transDur, localTime)) * 0.85;
+            if (flashAlpha > 0.01) {
+              ctx.save();
+              ctx.fillStyle = `rgba(255, 255, 255, ${flashAlpha.toFixed(3)})`;
+              ctx.fillRect(0, 0, WIDTH, HEIGHT);
+              ctx.restore();
+            }
+          } else {
+            bgKey = renderSceneStageTo(ctx, scene, localTime, captionInfo);
+          }
+        } else {
+          bgKey = renderSceneStageTo(ctx, scene, localTime, captionInfo);
         }
-        return { frameIdx, sceneIdx, localTime };
+
+        // Watermark and captions rendered AFTER stage camera/transitions so they stay rock-steady
+        if (state.showWatermark) drawWatermark(ctx, bgKey);
+        if (state.showCaptions) drawComicCaptions(ctx, captionInfo);
+
+        return { frameIdx, sceneIdx, localTime, beatInfo: captionInfo };
       }
 
       /* =========================================================================
@@ -2686,18 +3164,33 @@
        * ========================================================================= */
       function buildAnimationReferenceText() {
         const exampleJson = JSON.stringify({
-          title: 'Your Video Title',
+          title: 'Your Multi-Beat Video Title',
           scenes: [
             {
-              duration: 5,
+              duration: 5.5,
               background: 'grid_light',
-              caption: 'First beat caption | Second beat caption',
+              camera: 'beat2_zoom',
+              transition: 'wipe',
+              caption: 'Setup line on Beat 1... | Punchline reveal on Beat 2!',
               actors: [
-                { character: 'kurcor', x: 0.36, y: 0.59, prop: 'mic', pose: 'talk', emotion: 'happy' },
-                { character: 'npc', x: 0.72, y: 0.60, color: '#f97316', prop: 'hoodie', pose: 'typing', emotion: 'confused' }
+                {
+                  character: 'kurcor', x: 0.34, y: 0.59, prop: 'mic', pose: 'talk', emotion: 'confused',
+                  enter: 'walk_in_left',
+                  moveTo: { x: 0.40, y: 0.59, at: 0.5, dur: 0.7 },
+                  beat2: { pose: 'celebrate', emotion: 'laugh' }
+                },
+                {
+                  character: 'npc', x: 0.72, y: 0.60, color: '#f97316', prop: 'hoodie', pose: 'typing', emotion: 'neutral',
+                  enter: 'slide_right',
+                  beat2: { pose: 'wave', emotion: 'happy' }
+                }
               ],
               objects: [
-                { type: 'laptop', x: 0.56, y: 0.62, color: '#2563eb' }
+                { type: 'laptop', x: 0.56, y: 0.62, color: '#2563eb', motion: 'pop', label: 'CODE' },
+                { type: 'lightbulb', x: 0.56, y: 0.40, color: '#facc15', motion: 'drop', at: 0.5, label: 'AHA!' }
+              ],
+              bubbles: [
+                { text: 'Wait lang!', x: 0.36, y: 0.34, at: 0.15, until: 0.55, style: 'speech', tail: 'left' }
               ],
               vfx: ['question', 'sparkles']
             }
@@ -2705,30 +3198,42 @@
         }, null, 2);
 
         return [
-          '=== KURCOR 2D STICKMAN ANIMATION STUDIO — JSON REFERENCE ===',
+          '=== KURCOR 2D STICKMAN ANIMATION STUDIO — CHOREOGRAPHY JSON REFERENCE ===',
           'Output ONLY valid JSON matching the schema below so I can paste it directly into Step 1.',
           '',
           'VISUAL STYLE (LOCKED):',
           '- 9:16 vertical canvas (1080x1920, 24fps), flat 2D black-ink stickman on notebook grid paper, zero 3D shading.',
-          '- Keep the top of the canvas completely clean (no top titles or headers). Bottom-center synced captions are drawn automatically from each scene\'s "caption" field.',
-          '- Use "|" inside "caption" to split a scene into 2 timed comic caption beats.',
+          '- Keep the top of the canvas completely clean (no top titles or headers). TikTok-safe captions are drawn automatically from each scene\'s "caption" field.',
+          '- Use "|" inside "caption" to split a scene into word-proportional timed beats (Beat 1 | Beat 2). Actor "beat2" switches automatically at the proportional Beat 2 cue when "at" is omitted!',
           '',
           'MAIN CHARACTER & CAST:',
           '- "kurcor" (permanent main creator): spiky hair tuft + flowing navy-blue scarf (#1d4ed8) with cyan stripe (#06b6d4). Use "kurcor" as the primary host in scenes.',
           '- "npc" (secondary characters): clean stickman taking any "prop" and hex "color" so Kurcor always stands out.',
           '',
           'SUPPORTED VALUES (USE ONLY THESE EXACT KEYS):',
-          `- characters:  ${SUPPORTED_CHARACTERS.join(', ')}`,
-          `- emotions:    ${SUPPORTED_EMOTIONS.join(', ')}`,
-          `- props:       ${SUPPORTED_PROPS.join(', ')}`,
-          `- poses:       ${SUPPORTED_POSES.join(', ')}`,
-          `- objects:     ${SUPPORTED_OBJECTS.join(', ')}`,
-          `- vfx:         ${SUPPORTED_VFX.join(', ')}`,
-          `- backgrounds: ${SUPPORTED_BACKGROUNDS.join(', ')}`,
+          `- characters:     ${SUPPORTED_CHARACTERS.join(', ')}`,
+          `- emotions:       ${SUPPORTED_EMOTIONS.join(', ')}`,
+          `- props:          ${SUPPORTED_PROPS.join(', ')}`,
+          `- poses:          ${SUPPORTED_POSES.join(', ')}`,
+          `- actor enters:   ${SUPPORTED_ENTERS.join(', ')}`,
+          `- objects:        ${SUPPORTED_OBJECTS.join(', ')}`,
+          `- object motions: ${SUPPORTED_OBJECT_MOTIONS.join(', ')}`,
+          `- bubble styles:  ${SUPPORTED_BUBBLES.join(', ')} (tail: left, right, none)`,
+          `- vfx:            ${SUPPORTED_VFX.join(', ')}`,
+          `- backgrounds:    ${SUPPORTED_BACKGROUNDS.join(', ')}`,
+          `- cameras:        ${SUPPORTED_CAMERAS.join(', ')}`,
+          `- transitions:    ${SUPPORTED_TRANSITIONS.join(', ')}`,
+          '',
+          'OPTIONAL CHOREOGRAPHY FIELDS:',
+          '- actors[]:  enter, moveTo:{x,y,at,dur}, beat2:{pose,emotion,prop,facing,at}',
+          '- objects[]: motion, at (0..1 appear time), label (short badge text), fly_to:{toX,toY,dur}',
+          '- bubbles[]: {text, x, y, at, until, style, tail} (auto-clamped safely between y=310 and y=1360)',
+          '- scene:     camera, transition',
           '',
           'COORDINATE GUIDE (normalized 0.0 to 1.0):',
           '- Actors:  x = 0.25..0.75, y = 0.56..0.62 (optional: scale 0.7..1.1, facing 1 or -1)',
           '- Objects: x = 0.22..0.78, y = 0.36..0.66 (optional: color "#hex", scale 0.7..1.2)',
+          '- Bubbles: x = 0.28..0.72, y = 0.30..0.44',
           '',
           'JSON TEMPLATE:',
           exampleJson
@@ -2748,6 +3253,11 @@
       const OBJECT_ALIASES = { pc: 'laptop', computer: 'laptop', monitor: 'laptop', smartphone: 'phone', mobile: 'phone', cellphone: 'phone', wifi: 'router', modem: 'router', mug: 'coffee', cup: 'coffee', espresso: 'coffee', idea: 'lightbulb', bulb: 'lightbulb', mind: 'brain', ai: 'brain', ethernet: 'rj45', wire: 'cable', cord: 'cable', bug: 'error_box', error: 'error_box', warning: 'error_box', money: 'coin_stack', coins: 'coin_stack', mail: 'envelope', email: 'envelope', box: 'crate', timer: 'stopwatch', clock: 'stopwatch', robot: 'robot_arm', vehicle: 'car' };
       const VFX_ALIASES = { speed: 'speedlines', action_lines: 'speedlines', dust: 'smoke', cloud: 'smoke', star: 'sparkles', stars: 'sparkles', shine: 'sparkles', party: 'confetti', stop: 'stop_sign', loading: 'loading_spinner', spinner: 'loading_spinner', alert: 'red_alert', danger: 'red_alert', bang: 'exclamation', shock: 'exclamation', question_mark: 'question', huh: 'question', check: 'checkmark', tick: 'checkmark', sweat: 'sweat_drop', nervous: 'sweat_drop', bolt: 'lightning', zap: 'lightning', thunder: 'lightning' };
       const BG_ALIASES = { light: 'grid_light', default: 'grid_light', white: 'grid_light', paper: 'grid_light', warm: 'grid_warm', cream: 'grid_warm', cozy: 'grid_warm', dark: 'grid_night', night: 'grid_night', blue: 'grid_night', red: 'danger_tint', danger: 'danger_tint', alert: 'danger_tint', error: 'danger_tint' };
+      const ENTER_ALIASES = { walk_left: 'walk_in_left', walk_right: 'walk_in_right', left: 'slide_left', right: 'slide_right', drop: 'drop_in', fall: 'drop_in', bounce: 'pop', pop_in: 'pop', fade: 'pop', default: 'none' };
+      const OBJ_MOTION_ALIASES = { pop_in: 'pop', appear: 'pop', left: 'slide_left', right: 'slide_right', drop_in: 'drop', fall: 'drop', bob: 'float', hover: 'float', vibrate: 'shake', jitter: 'shake', rotate: 'spin', scale: 'grow', zoom: 'grow', fly: 'fly_to', move: 'fly_to' };
+      const BUBBLE_ALIASES = { talk: 'speech', dialog: 'speech', dialogue: 'speech', think: 'thought', cloud: 'thought', yell: 'shout', scream: 'shout', burst: 'shout', terminal: 'code', cmd: 'code', tech: 'code' };
+      const CAMERA_ALIASES = { none: 'static', fixed: 'static', zoom: 'zoom_in', push_in: 'zoom_in', pull_out: 'zoom_out', left: 'pan_left', right: 'pan_right', shake: 'shake_hit', impact: 'shake_hit', punch: 'beat2_zoom', beat2: 'beat2_zoom' };
+      const TRANSITION_ALIASES = { none: 'cut', hard: 'cut', sweep: 'wipe', white_flash: 'flash', punch: 'zoom_punch', zoom: 'zoom_punch', slide: 'slide_left', push_left: 'slide_left' };
 
       function sanitizeEnum(raw, supportedList, aliases, fallback, stats) {
         if (raw === undefined || raw === null || raw === '') return fallback;
@@ -2760,15 +3270,12 @@
 
       function extractJsonCandidate(rawText) {
         const trimmed = rawText.trim();
-        // 1. Strip full markdown fenced block ```json ... ``` or ``` ... ```
         const fenceMatch = trimmed.match(/```(?:json|jsonc|javascript|js)?\s*\n?([\s\S]*?)```/i);
         if (fenceMatch && fenceMatch[1]) {
           const inner = fenceMatch[1].trim();
           if (inner.startsWith('{') || inner.startsWith('[')) return inner;
         }
-        // 2. Direct JSON object/array
         if (trimmed.startsWith('{') || trimmed.startsWith('[')) return trimmed;
-        // 3. Fallback: extract outer JSON object if an external AI added intro/outro chatter
         const firstBrace = trimmed.indexOf('{');
         const lastBrace = trimmed.lastIndexOf('}');
         if (firstBrace !== -1 && lastBrace > firstBrace && trimmed.slice(firstBrace, lastBrace + 1).includes('"scenes"')) {
@@ -2781,70 +3288,103 @@
         const lower = text.toLowerCase();
         let prop = 'none', color = STYLE.kurcorNavy, pose = ['wave', 'talk', 'point_up', 'thinking'][idx % 4];
         let emotion = ['happy', 'neutral', 'smug', 'confused'][idx % 4], background = 'grid_light';
-        const objects = [], vfx = [], has = (re) => re.test(lower);
+        let enter = idx === 0 ? 'walk_in_left' : (idx % 2 === 0 ? 'slide_left' : 'pop');
+        let camera = idx === 0 ? 'zoom_in' : (idx % 3 === 1 ? 'beat2_zoom' : 'static');
+        let transition = idx === 0 ? 'cut' : ['wipe', 'slide_left', 'zoom_punch', 'flash'][idx % 4];
+        let beat2 = { pose: 'point_up', emotion: 'smug' };
+        const objects = [], vfx = [], bubbles = [], has = (re) => re.test(lower);
 
         if (has(/\b(error|bug|crash|lag|freeze|fail|sira|broken|bsod|down|panic)\b/)) {
-          pose = 'panic'; emotion = 'shocked'; background = 'danger_tint'; prop = 'glasses';
-          objects.push({ type: 'error_box', x: 0.68, y: 0.42, color: '#ef4444' }, { type: 'laptop', x: 0.68, y: 0.64, color: '#ef4444' });
+          pose = 'talk'; emotion = 'confused'; background = 'danger_tint'; prop = 'glasses';
+          camera = 'shake_hit'; transition = 'flash';
+          beat2 = { pose: 'panic', emotion: 'shocked' };
+          objects.push({ type: 'error_box', x: 0.68, y: 0.42, color: '#ef4444', motion: 'drop', at: 0.4, label: 'ERROR' }, { type: 'laptop', x: 0.68, y: 0.64, color: '#ef4444', motion: 'shake' });
+          bubbles.push({ text: 'Hala?!', x: 0.34, y: 0.34, at: 0.45, until: 0.95, style: 'shout', tail: 'left' });
           vfx.push('red_alert', 'exclamation', 'sweat_drop');
         } else if (has(/\b(car|airbag|bangga|drive|kotse|brake|accident|traffic)\b/)) {
           pose = 'panic'; emotion = 'shocked'; background = 'danger_tint'; prop = 'visor';
-          objects.push({ type: 'car', x: 0.68, y: 0.62, color: '#ef4444' });
-          objects.push(has(/\b(wall|pader|hit|bangga)\b/) ? { type: 'wall', x: 0.85, y: 0.56, color: '#d97757' } : { type: 'airbag', x: 0.62, y: 0.42, color: '#ef4444' });
+          camera = 'shake_hit'; transition = 'flash';
+          beat2 = { pose: 'panic', emotion: 'shocked' };
+          objects.push({ type: 'car', x: 0.68, y: 0.62, color: '#ef4444', motion: 'slide_right' });
+          objects.push(has(/\b(wall|pader|hit|bangga)\b/) ? { type: 'wall', x: 0.85, y: 0.56, color: '#d97757', motion: 'pop' } : { type: 'airbag', x: 0.62, y: 0.42, color: '#ef4444', motion: 'pulse', at: 0.45, label: 'IMPACT!' });
           vfx.push('speedlines', 'smoke', 'exclamation');
         } else if (has(/\b(router|wifi|wi-fi|modem|signal|ping|internet)\b/)) {
-          pose = 'facepalm'; emotion = 'angry'; background = 'danger_tint'; prop = 'hoodie';
-          objects.push({ type: 'router', x: 0.70, y: 0.56, color: '#334155' });
+          pose = 'thinking'; emotion = 'confused'; background = 'danger_tint'; prop = 'hoodie';
+          camera = 'beat2_zoom';
+          beat2 = { pose: 'facepalm', emotion: 'angry' };
+          objects.push({ type: 'router', x: 0.70, y: 0.56, color: '#334155', motion: 'shake', label: 'NO NET' });
           vfx.push('lightning', 'sweat_drop');
         } else if (has(/\b(rj45|ethernet|utp|lan|crimp)\b/)) {
-          pose = 'point_down'; emotion = 'smug'; prop = 'vest';
-          objects.push({ type: 'rj45', x: 0.70, y: 0.44, color: '#38bdf8' }, { type: 'cable', x: 0.68, y: 0.64, color: '#f97316' }); vfx.push('sparkles');
+          pose = 'point_down'; emotion = 'smug'; prop = 'vest'; camera = 'beat2_zoom';
+          beat2 = { pose: 'point_up', emotion: 'happy' };
+          objects.push({ type: 'rj45', x: 0.70, y: 0.44, color: '#38bdf8', motion: 'drop', label: 'RJ45' }, { type: 'cable', x: 0.68, y: 0.64, color: '#f97316', motion: 'slide_right' }); vfx.push('sparkles');
         } else if (has(/\b(cable|wire|cord|plug|koneksyon)\b/)) {
-          pose = 'shove'; emotion = 'angry'; prop = 'vest'; objects.push({ type: 'cable', x: 0.68, y: 0.58, color: '#f97316' }); vfx.push('speedlines');
+          pose = 'shove'; emotion = 'angry'; prop = 'vest';
+          beat2 = { pose: 'point_up', emotion: 'smug' };
+          objects.push({ type: 'cable', x: 0.68, y: 0.58, color: '#f97316', motion: 'slide_right' }); vfx.push('speedlines');
         } else if (has(/\b(server|network|printer|office|share|email|mail)\b/)) {
-          pose = 'talk'; emotion = 'neutral'; prop = 'vest';
-          objects.push(has(/\b(printer|print)\b/) ? { type: 'printer', x: 0.70, y: 0.58, color: '#cbd5e1' } : { type: 'server', x: 0.72, y: 0.54, color: '#f97316' });
-          if (has(/\b(mail|email|message|packet|send|padala)\b/)) objects.push({ type: 'envelope', x: 0.52, y: 0.38, color: '#f97316' });
+          pose = 'talk'; emotion = 'neutral'; prop = 'vest'; camera = 'pan_right';
+          beat2 = { pose: 'point_up', emotion: 'happy' };
+          objects.push(has(/\b(printer|print)\b/) ? { type: 'printer', x: 0.70, y: 0.58, color: '#cbd5e1', motion: 'pop' } : { type: 'server', x: 0.72, y: 0.54, color: '#f97316', motion: 'pulse', label: 'SERVER' });
+          if (has(/\b(mail|email|message|packet|send|padala)\b/)) objects.push({ type: 'envelope', x: 0.52, y: 0.38, color: '#f97316', motion: 'fly_to', toX: 0.72, toY: 0.44, at: 0.35 });
           vfx.push('speedlines');
         } else if (has(/\b(coffee|kape|espresso|caffeine|morning|puyat|late night)\b/)) {
-          pose = 'facepalm'; emotion = 'tired'; background = 'grid_warm'; prop = 'hoodie';
-          objects.push({ type: 'coffee', x: 0.70, y: 0.58, color: '#f59e0b' }); vfx.push('sweat_drop');
+          pose = 'facepalm'; emotion = 'tired'; background = 'grid_warm'; prop = 'hoodie'; camera = 'zoom_in';
+          beat2 = { pose: 'talk', emotion: 'happy' };
+          objects.push({ type: 'coffee', x: 0.70, y: 0.58, color: '#f59e0b', motion: 'float', label: 'FUEL' }); vfx.push('sweat_drop');
         } else if (has(/\b(brain|utak|ai|smart|genius|algorithm|learn|matuto|memory)\b/)) {
-          pose = 'point_up'; emotion = 'smug'; background = 'grid_warm'; prop = 'glasses';
-          objects.push({ type: 'brain', x: 0.70, y: 0.46, color: '#f472b6' }); vfx.push('sparkles', 'lightning');
+          pose = 'thinking'; emotion = 'confused'; background = 'grid_warm'; prop = 'glasses'; camera = 'beat2_zoom';
+          beat2 = { pose: 'point_up', emotion: 'smug' };
+          objects.push({ type: 'brain', x: 0.70, y: 0.46, color: '#f472b6', motion: 'pulse', label: 'BIG BRAIN' }); vfx.push('sparkles', 'lightning');
         } else if (has(/\b(phone|mobile|cellphone|cp|app|touchscreen|swipe|tiktok|reels|battery|lowbat)\b/)) {
-          pose = has(/\b(run|fast|bilis|jog)\b/) ? 'run' : 'talk'; emotion = 'happy'; prop = 'headband';
-          objects.push({ type: 'phone', x: 0.70, y: 0.54, color: '#22c55e' });
-          if (has(/\b(battery|lowbat|charge|tipid)\b/)) objects.push({ type: 'battery', x: 0.46, y: 0.36, color: '#22c55e' });
+          pose = has(/\b(run|fast|bilis|jog)\b/) ? 'run' : 'talk'; emotion = 'happy'; prop = 'headband'; camera = 'zoom_in';
+          beat2 = { pose: 'point_up', emotion: 'smug' };
+          objects.push({ type: 'phone', x: 0.70, y: 0.54, color: '#22c55e', motion: 'float' });
+          if (has(/\b(battery|lowbat|charge|tipid)\b/)) objects.push({ type: 'battery', x: 0.46, y: 0.36, color: '#22c55e', motion: 'pulse', at: 0.4, label: '5%' });
           vfx.push('sparkles');
         } else if (has(/\b(robot|real-time|rtos|stopwatch|timer|millisecond|delay|oras|speed|fast|bilis)\b/)) {
-          pose = 'run'; emotion = 'smug'; prop = 'visor';
-          objects.push({ type: 'stopwatch', x: 0.68, y: 0.40, color: '#84cc16' }, { type: 'robot_arm', x: 0.72, y: 0.64, color: '#84cc16' });
+          pose = 'run'; emotion = 'smug'; prop = 'visor'; camera = 'pan_left';
+          beat2 = { pose: 'point_up', emotion: 'happy' };
+          objects.push({ type: 'stopwatch', x: 0.68, y: 0.40, color: '#84cc16', motion: 'pulse', label: '0.001s' }, { type: 'robot_arm', x: 0.72, y: 0.64, color: '#84cc16', motion: 'slide_right' });
           vfx.push('speedlines', 'checkmark');
         } else if (has(/\b(laptop|pc|desktop|computer|code|coding|program|multitask|type|typing)\b/)) {
           pose = has(/\b(multitask|juggle|sabay)\b/) ? 'juggle' : 'typing'; emotion = 'neutral';
           if (has(/\b(night|gabi|dark|midnight|puyat)\b/)) background = 'grid_night';
-          prop = 'headphones';
-          objects.push({ type: 'laptop', x: 0.70, y: 0.59, color: '#2563eb' }); vfx.push('sparkles');
+          prop = 'headphones'; camera = 'beat2_zoom';
+          beat2 = { pose: 'point_up', emotion: 'smug' };
+          objects.push({ type: 'laptop', x: 0.70, y: 0.59, color: '#2563eb', motion: 'pop', label: 'DEV' }); vfx.push('sparkles');
         } else if (has(/\b(security|hack|virus|firewall|protect|safe|password|scam|shield)\b/)) {
-          pose = 'shove'; emotion = 'angry'; background = 'grid_night'; prop = 'hoodie';
-          objects.push({ type: 'shield', x: 0.70, y: 0.54, color: '#22c55e' }); vfx.push('stop_sign', 'checkmark');
+          pose = 'shove'; emotion = 'angry'; background = 'grid_night'; prop = 'hoodie'; camera = 'shake_hit';
+          beat2 = { pose: 'point_up', emotion: 'smug' };
+          objects.push({ type: 'shield', x: 0.70, y: 0.54, color: '#22c55e', motion: 'pulse', label: 'SAFE' }); vfx.push('stop_sign', 'checkmark');
         } else if (has(/\b(money|pera|sweldo|budget|coin|price|presyo|business|crypto|invest|ipon)\b/)) {
-          pose = 'celebrate'; emotion = 'happy'; background = 'grid_warm'; prop = 'tie';
-          objects.push({ type: 'coin_stack', x: 0.70, y: 0.60, color: '#facc15' }); vfx.push('sparkles');
+          pose = 'talk'; emotion = 'happy'; background = 'grid_warm'; prop = 'tie'; camera = 'beat2_zoom';
+          beat2 = { pose: 'celebrate', emotion: 'laugh' };
+          objects.push({ type: 'coin_stack', x: 0.70, y: 0.60, color: '#facc15', motion: 'grow', label: 'PROFIT' }); vfx.push('sparkles');
         } else if (has(/\b(rocket|launch|boost|upgrade|grow|startup|level up)\b/)) {
-          pose = 'celebrate'; emotion = 'laugh'; prop = 'crown'; objects.push({ type: 'rocket', x: 0.70, y: 0.52, color: '#ef4444' }); vfx.push('speedlines', 'smoke');
+          pose = 'point_up'; emotion = 'happy'; prop = 'crown'; camera = 'zoom_out';
+          beat2 = { pose: 'celebrate', emotion: 'laugh' };
+          objects.push({ type: 'rocket', x: 0.70, y: 0.52, color: '#ef4444', motion: 'float', label: 'BOOST' }); vfx.push('speedlines', 'smoke');
         } else if (has(/\b(load|loading|wait|hintay|mabagal|slow|buffering|tired|pagod|faint)\b/)) {
-          pose = has(/\b(faint|pagod|tired|pass out)\b/) ? 'faint' : 'facepalm'; emotion = 'tired'; prop = 'glasses'; vfx.push('loading_spinner', 'sweat_drop');
+          pose = 'thinking'; emotion = 'tired'; prop = 'glasses';
+          beat2 = { pose: has(/\b(faint|pagod|tired|pass out)\b/) ? 'faint' : 'facepalm', emotion: 'tired' };
+          vfx.push('loading_spinner', 'sweat_drop');
         } else if (has(/\b(crate|box|batch|queue|package|deliver|kahon)\b/)) {
-          pose = 'shove'; emotion = 'neutral'; prop = 'cap'; objects.push({ type: 'crate', x: 0.70, y: 0.60, color: '#c2854b' }); vfx.push('checkmark');
+          pose = 'shove'; emotion = 'neutral'; prop = 'cap';
+          beat2 = { pose: 'talk', emotion: 'happy' };
+          objects.push({ type: 'crate', x: 0.70, y: 0.60, color: '#c2854b', motion: 'slide_right' }); vfx.push('checkmark');
         } else if (has(/\b(stop|bawal|wag|huwag|warning|babala|danger)\b/)) {
-          pose = 'panic'; emotion = 'shocked'; background = 'danger_tint'; prop = 'vest'; vfx.push('stop_sign', 'exclamation');
+          pose = 'panic'; emotion = 'shocked'; background = 'danger_tint'; prop = 'vest'; camera = 'shake_hit';
+          beat2 = { pose: 'point_up', emotion: 'angry' };
+          vfx.push('stop_sign', 'exclamation');
         } else if (has(/\b(idea|tip|trick|secret|alam mo ba|bakit|paano|think|isip|tanong)\b/)) {
-          pose = 'thinking'; emotion = 'confused'; background = 'grid_warm'; prop = 'none';
-          objects.push({ type: 'lightbulb', x: 0.70, y: 0.44, color: '#facc15' }); vfx.push('question', 'sparkles');
+          pose = 'thinking'; emotion = 'confused'; background = 'grid_warm'; prop = 'none'; camera = 'beat2_zoom';
+          beat2 = { pose: 'point_up', emotion: 'smug' };
+          objects.push({ type: 'lightbulb', x: 0.70, y: 0.44, color: '#facc15', motion: 'drop', at: 0.45, label: 'TIP!' }); vfx.push('question', 'sparkles');
         } else if (has(/\b(comment|end|follow|share|subscribe|like|outro|recap|salamat|thank|done|tapos|podcast|mic)\b/) || idx === total - 1) {
-          pose = 'celebrate'; emotion = 'laugh'; prop = 'mic'; vfx.push('confetti', 'sparkles');
+          pose = 'wave'; emotion = 'happy'; prop = 'mic'; camera = 'zoom_out'; transition = 'zoom_punch';
+          beat2 = { pose: 'celebrate', emotion: 'laugh' };
+          vfx.push('confetti', 'sparkles');
         }
 
         const cleanWords = text.replace(/\|/g, ' ').replace(/[^\w\s-]/g, '').trim().split(/\s+/).filter(Boolean);
@@ -2853,9 +3393,12 @@
           shortName: cleanWords.slice(0, 2).join(' ') || `Scene ${idx + 1}`,
           color,
           background,
+          camera,
+          transition,
           caption: text,
-          actors: [{ character: 'kurcor', x: objects.length > 0 ? 0.34 : 0.5, y: 0.59, color, prop, pose, emotion }],
+          actors: [{ character: 'kurcor', x: objects.length > 0 ? 0.34 : 0.5, y: 0.59, color, prop, pose, emotion, enter, beat2 }],
           objects,
+          bubbles,
           vfx,
           audioClip: null
         };
@@ -2881,6 +3424,8 @@
               ? safeScene.caption
               : [safeScene.beat1, safeScene.beat2].filter(Boolean).join(' | ');
             const background = sanitizeEnum(safeScene.background, SUPPORTED_BACKGROUNDS, BG_ALIASES, 'grid_light', stats);
+            const camera = sanitizeEnum(safeScene.camera, SUPPORTED_CAMERAS, CAMERA_ALIASES, 'static', stats);
+            const transition = sanitizeEnum(safeScene.transition, SUPPORTED_TRANSITIONS, TRANSITION_ALIASES, 'cut', stats);
 
             const actors = Array.isArray(safeScene.actors) && safeScene.actors.length
               ? safeScene.actors.filter(a => a && typeof a === 'object').map((a, aIdx) => {
@@ -2888,10 +3433,34 @@
                 const emotion = sanitizeEnum(a.emotion, SUPPORTED_EMOTIONS, EMOTION_ALIASES, 'neutral', stats);
                 const prop = sanitizeEnum(a.prop, SUPPORTED_PROPS, PROP_ALIASES, 'none', stats);
                 const pose = sanitizeEnum(a.pose, SUPPORTED_POSES, POSE_ALIASES, 'idle', stats);
+                const enter = sanitizeEnum(a.enter, SUPPORTED_ENTERS, ENTER_ALIASES, 'none', stats);
                 const nx = Number.isFinite(Number(a.x)) ? Number(a.x) : (aIdx === 0 ? 0.38 : 0.68);
                 const ny = Number.isFinite(Number(a.y)) ? Number(a.y) : 0.59;
                 const sc = Number.isFinite(Number(a.scale)) ? clamp(Number(a.scale), 0.35, 1.8) : undefined;
                 const fac = (a.facing === 1 || a.facing === -1) ? a.facing : undefined;
+
+                let moveTo = undefined;
+                if (a.moveTo && typeof a.moveTo === 'object') {
+                  moveTo = {
+                    x: Number.isFinite(Number(a.moveTo.x)) ? Number(a.moveTo.x) : nx,
+                    y: Number.isFinite(Number(a.moveTo.y)) ? Number(a.moveTo.y) : ny,
+                    at: Number.isFinite(Number(a.moveTo.at)) ? clamp(Number(a.moveTo.at), 0, 0.95) : undefined,
+                    dur: Number.isFinite(Number(a.moveTo.dur)) ? Math.max(0.15, Number(a.moveTo.dur)) : 0.8
+                  };
+                }
+
+                let beat2 = undefined;
+                if (a.beat2 && typeof a.beat2 === 'object') {
+                  beat2 = {
+                    pose: a.beat2.pose !== undefined ? sanitizeEnum(a.beat2.pose, SUPPORTED_POSES, POSE_ALIASES, pose, stats) : undefined,
+                    emotion: a.beat2.emotion !== undefined ? sanitizeEnum(a.beat2.emotion, SUPPORTED_EMOTIONS, EMOTION_ALIASES, emotion, stats) : undefined,
+                    prop: a.beat2.prop !== undefined ? sanitizeEnum(a.beat2.prop, SUPPORTED_PROPS, PROP_ALIASES, prop, stats) : undefined,
+                    facing: (a.beat2.facing === 1 || a.beat2.facing === -1) ? a.beat2.facing : undefined,
+                    color: typeof a.beat2.color === 'string' && a.beat2.color.trim() ? a.beat2.color.trim() : undefined,
+                    at: Number.isFinite(Number(a.beat2.at)) ? clamp(Number(a.beat2.at), 0.05, 0.95) : undefined
+                  };
+                }
+
                 return {
                   character,
                   x: nx,
@@ -2900,21 +3469,50 @@
                   prop,
                   pose,
                   emotion,
+                  enter,
+                  moveTo,
+                  beat2,
                   scale: sc,
                   facing: fac
                 };
               })
-              : [{ character: 'kurcor', x: 0.5, y: 0.59, color: STYLE.kurcorNavy, prop: 'none', pose: 'talk', emotion: 'happy' }];
+              : [{ character: 'kurcor', x: 0.5, y: 0.59, color: STYLE.kurcorNavy, prop: 'none', pose: 'talk', emotion: 'happy', enter: 'none' }];
 
             const objects = Array.isArray(safeScene.objects)
               ? safeScene.objects.filter(o => o && typeof o === 'object').map((o, oIdx) => {
                 const type = sanitizeEnum(o.type, SUPPORTED_OBJECTS, OBJECT_ALIASES, 'crate', stats);
+                const motion = sanitizeEnum(o.motion, SUPPORTED_OBJECT_MOTIONS, OBJ_MOTION_ALIASES, 'pop', stats);
                 return {
                   type,
                   x: Number.isFinite(Number(o.x)) ? Number(o.x) : (0.68 - (oIdx % 2) * 0.14),
                   y: Number.isFinite(Number(o.y)) ? Number(o.y) : 0.56,
                   color: typeof o.color === 'string' && o.color.trim() ? o.color.trim() : STYLE.desktopBlue,
-                  scale: Number.isFinite(Number(o.scale)) ? clamp(Number(o.scale), 0.35, 2.0) : undefined
+                  scale: Number.isFinite(Number(o.scale)) ? clamp(Number(o.scale), 0.35, 2.0) : undefined,
+                  motion,
+                  at: Number.isFinite(Number(o.at)) ? clamp(Number(o.at), 0, 0.95) : 0,
+                  toX: Number.isFinite(Number(o.toX)) ? Number(o.toX) : undefined,
+                  toY: Number.isFinite(Number(o.toY)) ? Number(o.toY) : undefined,
+                  dur: Number.isFinite(Number(o.dur)) ? Math.max(0.2, Number(o.dur)) : undefined,
+                  label: typeof o.label === 'string' && o.label.trim() ? o.label.trim().slice(0, 22) : undefined
+                };
+              })
+              : [];
+
+            const bubbles = Array.isArray(safeScene.bubbles)
+              ? safeScene.bubbles.filter(b => b && typeof b === 'object' && typeof b.text === 'string' && b.text.trim()).map(b => {
+                const style = sanitizeEnum(b.style, SUPPORTED_BUBBLES, BUBBLE_ALIASES, 'speech', stats);
+                const tailRaw = String(b.tail || 'left').toLowerCase().trim();
+                const tail = (tailRaw === 'left' || tailRaw === 'right' || tailRaw === 'none') ? tailRaw : 'left';
+                const at = Number.isFinite(Number(b.at)) ? clamp(Number(b.at), 0, 0.95) : 0.1;
+                const until = Number.isFinite(Number(b.until)) ? clamp(Number(b.until), at + 0.05, 1.0) : 0.96;
+                return {
+                  text: b.text.trim().slice(0, 80),
+                  x: Number.isFinite(Number(b.x)) ? Number(b.x) : 0.5,
+                  y: Number.isFinite(Number(b.y)) ? Number(b.y) : 0.34,
+                  at,
+                  until,
+                  style,
+                  tail
                 };
               })
               : [];
@@ -2930,9 +3528,12 @@
               shortName: safeScene.shortName || safeScene.title || cleanWords.slice(0, 2).join(' ') || `Scene ${idx + 1}`,
               color: chipColor,
               background,
+              camera,
+              transition,
               caption,
               actors,
               objects,
+              bubbles,
               vfx,
               presetRenderer: safeScene.presetRenderer || null,
               audioClip: null
@@ -3169,7 +3770,6 @@
           elVoiceSelect.value = targetId;
           elVoiceIdInput.value = targetId;
         } else if (targetId) {
-          // Keep custom manually entered Voice ID intact
           elVoiceIdInput.value = targetId;
         } else if (sorted[0]) {
           elVoiceSelect.value = sorted[0].voice_id;
@@ -3373,7 +3973,7 @@
 
         if (scene.audioClip && scene.audioClip.url) URL.revokeObjectURL(scene.audioClip.url);
         scene.audioClip = decoded;
-        scene.duration = Math.max(0.5, Number((decoded.duration + AI_BREATHING_ROOM_SEC).toFixed(2)));
+        scene.duration = Math.max(0.5, Number((decoded.duration + state.sceneBreathingRoom).toFixed(2)));
         recomputeTimelineMetrics();
       }
 
@@ -3403,8 +4003,7 @@
 
         if (scene.audioClip && scene.audioClip.url) URL.revokeObjectURL(scene.audioClip.url);
         scene.audioClip = decoded;
-        // Snap scene duration to exact audio duration + 0.25s breathing room!
-        scene.duration = Math.max(0.5, Number((decoded.duration + AI_BREATHING_ROOM_SEC).toFixed(2)));
+        scene.duration = Math.max(0.5, Number((decoded.duration + state.sceneBreathingRoom).toFixed(2)));
         recomputeTimelineMetrics();
       }
 
@@ -3461,7 +4060,7 @@
         try {
           await generateAiVoiceForScene(idx);
           aiGenStatus.className = 'importer-status ok';
-          aiGenStatus.textContent = `Scene ${idx + 1} generated (${state.scenes[idx].audioClip.duration.toFixed(2)}s + 0.25s breathing room).`;
+          aiGenStatus.textContent = `Scene ${idx + 1} generated (${state.scenes[idx].audioClip.duration.toFixed(2)}s + ${state.sceneBreathingRoom.toFixed(2)}s breathing room).`;
         } catch (err) {
           aiGenStatus.className = 'importer-status err';
           aiGenStatus.textContent = `Scene ${idx + 1} failed: ${err.message}`;
@@ -3502,7 +4101,7 @@
             updateTimelineUI();
           }
           aiGenStatus.className = 'importer-status ok';
-          aiGenStatus.textContent = `Generated AI voice for all ${okCount} scenes (${state.totalDuration.toFixed(2)}s total)! Ready to Finalize.`;
+          aiGenStatus.textContent = `Generated AI voice for all ${okCount} scenes (${state.totalDuration.toFixed(2)}s total, +${state.sceneBreathingRoom.toFixed(2)}s breathing room)! Ready to Finalize.`;
         } catch (err) {
           aiGenStatus.className = 'importer-status err';
           aiGenStatus.textContent = `Stopped at Scene ${okCount + 1}: ${err.message}`;
@@ -3731,14 +4330,14 @@
         src.start(0);
       }
 
-      function scheduleVoiceoverOnContext(actx, destinationNode, fromTimelineSec, stopAtTimelineSec, monitorDestination = null) {
+      function scheduleVoiceoverOnContext(actx, destinationNode, fromTimelineSec, stopAtTimelineSec, monitorDestination = null, leadInSec = 0.02) {
         const scheduledSources = [];
         const gain = actx.createGain();
         gain.gain.value = state.audioVolume;
         gain.connect(destinationNode);
         if (monitorDestination) gain.connect(monitorDestination);
 
-        const now = actx.currentTime + 0.02;
+        const now = actx.currentTime + Math.max(0, leadInSec);
         const strategy = getActiveAudioStrategy();
         const hasAnySceneClips = state.scenes.some(s => s.audioClip && s.audioClip.buffer);
 
@@ -3801,11 +4400,7 @@
         [stepPane1, stepPane2, stepPane3].forEach((pane, idx) => {
           pane.classList.toggle('active', (idx + 1) === stepNum);
         });
-        if (stepNum === 2) {
-          updateElCharEstimate();
-          if (state.ttsProvider === 'local') checkTtsHealth();
-          else updateTopTtsStatusUI();
-        }
+        if (stepNum === 2) checkTtsHealth();
         updateVoiceoverGateUI();
       }
 
@@ -3823,11 +4418,7 @@
           btn.setAttribute('aria-selected', String(on));
           pane.classList.toggle('active', on);
         }
-        if (tab === 'ai') {
-          updateElCharEstimate();
-          if (state.ttsProvider === 'local') checkTtsHealth();
-          else updateTopTtsStatusUI();
-        }
+        if (tab === 'ai') checkTtsHealth();
         buildSceneCards();
       }
 
@@ -3849,8 +4440,13 @@
         state.scenes = newScenes.map(s => ({
           ...s,
           duration: Math.max(0.5, Number(s.duration) || 8),
-          actors: s.actors ? s.actors.map(a => ({ ...a })) : undefined,
+          actors: s.actors ? s.actors.map(a => ({
+            ...a,
+            moveTo: a.moveTo ? { ...a.moveTo } : undefined,
+            beat2: a.beat2 ? { ...a.beat2 } : undefined
+          })) : undefined,
           objects: s.objects ? s.objects.map(o => ({ ...o })) : undefined,
+          bubbles: s.bubbles ? s.bubbles.map(b => ({ ...b })) : undefined,
           vfx: s.vfx ? [...s.vfx] : undefined,
           audioClip: null
         }));
@@ -3876,7 +4472,6 @@
 
         buildSceneStrip();
         buildSceneCards();
-        updateElCharEstimate();
         renderAtTime(0);
         updateTimelineUI();
         updateVoiceoverGateUI();
@@ -3925,6 +4520,7 @@
         sceneCardsList.innerHTML = '';
         state.scenes.forEach((s, idx) => {
           const start = state.sceneStarts[idx] || 0, end = start + s.duration;
+          const beats = computeSceneBeats(s);
           const card = document.createElement('div');
           card.className = 'scene-card';
           card.dataset.index = idx;
@@ -3947,20 +4543,33 @@
                 Duration (s):
                 <input type="number" class="dur-input" min="0.5" max="120" step="0.1" />
               </label>
-              <span style="font-family:var(--font-mono);font-size:10.5px;color:var(--text-dim);">
-                ${cleanVoText(s.caption).split(/\s+/).filter(Boolean).length} words
-              </span>
+              <div class="btn-row">
+                <span class="beat-cue-badge" style="display:${beats.hasMultiBeat ? 'inline-flex' : 'none'};">Beat 2 @ ${beats.beat2StartSec.toFixed(1)}s</span>
+                <span class="scene-word-count" style="font-family:var(--font-mono);font-size:10.5px;color:var(--text-dim);">
+                  ${cleanVoText(s.caption).split(/\s+/).filter(Boolean).length} words
+                </span>
+              </div>
             </div>
           `;
 
           const capTa = card.querySelector('.scene-cap-input');
           const durIn = card.querySelector('.dur-input');
+          const beatBadge = card.querySelector('.beat-cue-badge');
+          const wordCountEl = card.querySelector('.scene-word-count');
           capTa.value = s.caption || '';
           durIn.value = Number(s.duration).toFixed(2).replace(/\.00$/, '');
 
           capTa.addEventListener('input', () => {
             if (state.exporting) return;
             state.scenes[idx].caption = capTa.value;
+            const updatedBeats = computeSceneBeats(state.scenes[idx]);
+            if (updatedBeats.hasMultiBeat) {
+              beatBadge.style.display = 'inline-flex';
+              beatBadge.textContent = `Beat 2 @ ${updatedBeats.beat2StartSec.toFixed(1)}s`;
+            } else {
+              beatBadge.style.display = 'none';
+            }
+            wordCountEl.textContent = `${cleanVoText(capTa.value).split(/\s+/).filter(Boolean).length} words`;
             updateElCharEstimate();
             renderAtTime(state.currentTime);
           });
@@ -4141,21 +4750,34 @@
       }
 
       function tick(now) {
-        if (state.exporting) {
-          const elapsed = (now - state.exportPerfStart) / 1000;
-          state.currentTime = Math.min(state.totalDuration - 0.001, elapsed);
-          const info = renderAtTime(state.currentTime);
-          updateTimelineUI();
+        if (state.exporting && state.exportMode === 'realtime_webm') {
+          const elapsed = state.exportAudioCtx
+            ? Math.max(0, state.exportAudioCtx.currentTime - state.exportAudioStartTime)
+            : (now - state.exportPerfStart) / 1000;
+          const totalDur = state.exportTotalDuration || state.totalDuration;
+          const targetFrame = Math.floor(elapsed * FPS);
+          const renderTime = Math.min(targetFrame / FPS, Math.max(0.001, state.totalDuration - 0.001));
 
-          const pct = clamp((elapsed / state.totalDuration) * 100, 0, 100);
-          const scNum = (info ? info.sceneIdx : 0) + 1;
-          const msg = `Finalizing Scene ${scNum} of ${state.scenes.length}...`;
-          exportProgressBar.style.width = `${pct.toFixed(1)}%`;
-          overlayProgressText.textContent = `${msg} (${pct.toFixed(0)}%)`;
-          exportStatusText.textContent = `${msg} ${formatTime(Math.min(elapsed, state.totalDuration))} / ${formatTime(state.totalDuration)}`;
+          if (targetFrame !== state.exportLastFrameIdx) {
+            state.exportLastFrameIdx = targetFrame;
+            state.currentTime = renderTime;
+            const info = renderAtTime(renderTime);
+            if (state.exportVideoTrack && typeof state.exportVideoTrack.requestFrame === 'function') {
+              try { state.exportVideoTrack.requestFrame(); } catch {}
+            }
+            updateTimelineUI();
 
-          if (elapsed >= state.totalDuration || state.exportCancelRequested) finishExport();
-        } else if (state.playing) {
+            const pct = clamp((elapsed / totalDur) * 100, 0, 100);
+            const scNum = (info ? info.sceneIdx : 0) + 1;
+            const tailTag = elapsed >= state.totalDuration ? ' • Tail Hold' : '';
+            const msg = `Safe Export • Scene ${scNum} of ${state.scenes.length}${tailTag}`;
+            exportProgressBar.style.width = `${pct.toFixed(1)}%`;
+            overlayProgressText.textContent = `${msg} (${pct.toFixed(0)}%)`;
+            exportStatusText.textContent = `${msg} ${formatTime(Math.min(elapsed, totalDur))} / ${formatTime(totalDur)}`;
+          }
+
+          if (elapsed >= totalDur || state.exportCancelRequested) finishExport();
+        } else if (!state.exporting && state.playing) {
           const dt = Math.min(0.1, (now - state.lastPerfTime) / 1000);
           state.lastPerfTime = now;
           state.currentTime += dt;
@@ -4186,7 +4808,7 @@
       }
 
       /* =========================================================================
-       * STEP 3: FINALIZE & EXPORT VIDEO (CANVAS CAPTURESTREAM + WEB AUDIO MUX)
+       * STEP 3: DETERMINISTIC FRAME-BY-FRAME HQ MP4 + SAFE MEDIARECORDER FALLBACK
        * ========================================================================= */
       function setEditingLocked(locked) {
         const selectors = [
@@ -4197,62 +4819,384 @@
           '#ttsVoiceSelect', '#ttsRateSlider', '#ttsPitchSlider', '#generateAllAiBtn', '#recheckTtsBtn', '#browserPreviewTtsBtn',
           '#recordFullTrackBtn', '#playFullMicBtn', '#clearFullMicBtn', '#micVolumeSlider',
           '#uploadModeFullBtn', '#uploadModePerSceneBtn', '#fullAudioInput', '#refitDurationsBtn', '#clearFullAudioBtn', '#audioVolume', '#audioOffset',
+          '#breathingRoomSlider', '#tailHoldSlider', '#renderEngineSelect',
           '#playPauseBtn', '#prevSceneBtn', '#nextSceneBtn', '#resetBtn', '#loopBtn', '#timelineScrubber',
           '.scene-chip', '.scene-cap-input', '.dur-input', '.preview-scene-btn', '.copy-vo-btn',
           '.scene-audio-input', '.mini-play-btn', '.remove-clip-btn', '.generate-scene-btn', '.record-scene-btn'
         ];
         document.querySelectorAll(selectors.join(',')).forEach(el => { el.disabled = locked; });
+        if (!locked) updateElSpeedControlUI();
+      }
+
+      function updateRenderEngineUI() {
+        const isHq = state.renderEngine === 'hq_mp4';
+        const sup = state.webCodecsSupport;
+        if (isHq) {
+          summaryOutputFormat.textContent = '1080×1920 • 24fps MP4';
+          if (sup && sup.supported) {
+            renderEngineNote.innerHTML = `<strong>Ready:</strong> WebCodecs H.264 (<code>${sup.videoCodec}</code>) + AAC (<code>mp4a.40.2</code>) detected. Renders every frame deterministically with zero dropped frames + sample-exact 48kHz audio.`;
+          } else if (sup && !sup.supported) {
+            renderEngineNote.innerHTML = `<strong>Auto-Fallback Active:</strong> ${sup.reason}. Clicking Finalize will automatically use <strong>Real-Time Safe Mode (MediaRecorder)</strong> with audio-clock sync and Tail Hold.`;
+          }
+        } else {
+          summaryOutputFormat.textContent = '1080×1920 • 24fps WebM';
+          renderEngineNote.innerHTML = '<strong>Real-Time Safe Mode:</strong> 0.5s pre-render warm-up, Web Audio clock lock, manual <code>requestFrame()</code> 24fps capture, and final Tail Hold. 100% offline.';
+        }
+      }
+
+      async function probeWebCodecsSupport() {
+        if (state.webCodecsSupport) return state.webCodecsSupport;
+        if (
+          typeof VideoEncoder !== 'function' ||
+          typeof AudioEncoder !== 'function' ||
+          typeof VideoFrame !== 'function' ||
+          typeof AudioData !== 'function'
+        ) {
+          state.webCodecsSupport = { supported: false, reason: 'WebCodecs API unavailable in this browser' };
+          updateRenderEngineUI();
+          return state.webCodecsSupport;
+        }
+
+        const videoCodecs = ['avc1.420028', 'avc1.4d002a', 'avc1.640028', 'avc1.42E028', 'avc1.64002a'];
+        let matchedVideoConfig = null;
+        for (const codec of videoCodecs) {
+          const cfg = {
+            codec,
+            width: WIDTH,
+            height: HEIGHT,
+            bitrate: 6_500_000,
+            framerate: FPS,
+            avc: { format: 'avc' }
+          };
+          try {
+            const res = await VideoEncoder.isConfigSupported(cfg);
+            if (res && res.supported) { matchedVideoConfig = res.config || cfg; break; }
+          } catch {}
+        }
+
+        if (!matchedVideoConfig) {
+          state.webCodecsSupport = { supported: false, reason: 'H.264 (AVC) WebCodecs encoder not supported on this device' };
+          updateRenderEngineUI();
+          return state.webCodecsSupport;
+        }
+
+        const audioCfg = {
+          codec: 'mp4a.40.2',
+          numberOfChannels: 2,
+          sampleRate: 48000,
+          bitrate: 128_000
+        };
+        let matchedAudioConfig = null;
+        try {
+          const aRes = await AudioEncoder.isConfigSupported(audioCfg);
+          if (aRes && aRes.supported) matchedAudioConfig = aRes.config || audioCfg;
+        } catch {}
+
+        if (!matchedAudioConfig) {
+          state.webCodecsSupport = { supported: false, reason: 'AAC (mp4a.40.2) WebCodecs audio encoder not supported on this browser' };
+          updateRenderEngineUI();
+          return state.webCodecsSupport;
+        }
+
+        state.webCodecsSupport = {
+          supported: true,
+          videoCodec: matchedVideoConfig.codec,
+          videoConfig: matchedVideoConfig,
+          audioConfig: matchedAudioConfig
+        };
+        updateRenderEngineUI();
+        return state.webCodecsSupport;
+      }
+
+      function triggerBlobDownload(blob, ext, summaryPrefix) {
+        if (state.exportBlobUrl) URL.revokeObjectURL(state.exportBlobUrl);
+        state.exportBlobUrl = URL.createObjectURL(blob);
+
+        const slug = state.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'stickman-video';
+        const filename = `${slug}-1080x1920-24fps-vo.${ext}`;
+        const mb = (blob.size / (1024 * 1024)).toFixed(2);
+        downloadExportLink.href = state.exportBlobUrl;
+        downloadExportLink.download = filename;
+        downloadExportLink.textContent = `Download ${filename} (${mb} MB)`;
+        downloadExportLink.classList.add('visible');
+        exportStatusText.textContent = `${summaryPrefix} (${mb} MB)`;
+        exportProgressBar.style.width = '100%';
+
+        const a = document.createElement('a');
+        a.href = state.exportBlobUrl;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+      }
+
+      async function loadMp4MuxerWithTimeout(timeoutMs = 8000) {
+        const importPromise = import('https://cdn.jsdelivr.net/npm/mp4-muxer@5/+esm');
+        const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('mp4-muxer CDN timed out')), timeoutMs));
+        return Promise.race([importPromise, timeoutPromise]);
+      }
+
+      async function renderOfflineVoiceoverStereo(totalExportSec) {
+        const sampleRate = 48000;
+        const lengthSamples = Math.max(sampleRate, Math.ceil(totalExportSec * sampleRate));
+        const OfflineCtx = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+        const offlineCtx = new OfflineCtx(2, lengthSamples, sampleRate);
+        scheduleVoiceoverOnContext(offlineCtx, offlineCtx.destination, 0, state.totalDuration, null, 0);
+        return offlineCtx.startRendering();
+      }
+
+      async function exportFrameByFrameMp4(exportTotalDuration) {
+        const support = await probeWebCodecsSupport();
+        if (!support || !support.supported) {
+          const reason = (support && support.reason) ? support.reason : 'WebCodecs unavailable';
+          return exportRealTimeMediaRecorder(exportTotalDuration, `${reason} — switched to Real-Time Safe Mode.`);
+        }
+
+        let Mp4MuxerMod;
+        try {
+          overlayProgressText.textContent = 'Loading MP4 muxer…';
+          exportStatusText.textContent = 'Loading MP4 muxer for frame-by-frame encoding…';
+          exportOverlay.classList.add('active');
+          Mp4MuxerMod = await loadMp4MuxerWithTimeout(8000);
+        } catch (err) {
+          exportOverlay.classList.remove('active');
+          return exportRealTimeMediaRecorder(exportTotalDuration, `MP4 muxer CDN unavailable (${err.message}) — switched to Real-Time Safe Mode.`);
+        }
+
+        if (state.exportCancelRequested) {
+          exportOverlay.classList.remove('active');
+          exportStatusText.textContent = 'Render cancelled.';
+          return;
+        }
+
+        state.exporting = true;
+        state.exportMode = 'hq_mp4';
+        state.exportCancelRequested = false;
+        downloadExportLink.classList.remove('visible');
+        exportProgressBar.style.width = '0%';
+        exportOverlay.classList.add('active');
+        setEditingLocked(true);
+        updateVoiceoverGateUI();
+
+        let videoEncoder = null;
+        let audioEncoder = null;
+        let encoderError = null;
+
+        try {
+          overlayProgressText.textContent = 'Pre-rendering sample-exact 48kHz voiceover audio…';
+          exportStatusText.textContent = 'Pre-rendering sample-exact 48kHz stereo voiceover…';
+          await new Promise(r => setTimeout(r, 0));
+
+          const renderedAudio = await renderOfflineVoiceoverStereo(exportTotalDuration);
+          if (state.exportCancelRequested) throw new Error('__CANCELLED__');
+
+          const { Muxer, ArrayBufferTarget } = Mp4MuxerMod;
+          const target = new ArrayBufferTarget();
+          const muxer = new Muxer({
+            target,
+            video: { codec: 'avc', width: WIDTH, height: HEIGHT },
+            audio: { codec: 'aac', numberOfChannels: 2, sampleRate: 48000 },
+            fastStart: 'in-memory',
+            firstTimestampBehavior: 'offset'
+          });
+
+          videoEncoder = new VideoEncoder({
+            output: (chunk, meta) => muxer.addVideoChunk(chunk, meta),
+            error: (e) => { encoderError = e; }
+          });
+          videoEncoder.configure(support.videoConfig);
+
+          audioEncoder = new AudioEncoder({
+            output: (chunk, meta) => muxer.addAudioChunk(chunk, meta),
+            error: (e) => { encoderError = e; }
+          });
+          audioEncoder.configure(support.audioConfig);
+
+          const totalExportFrames = Math.max(1, Math.round(exportTotalDuration * FPS));
+          const frameDurUs = Math.round(1_000_000 / FPS);
+
+          for (let f = 0; f < totalExportFrames; f++) {
+            if (state.exportCancelRequested) throw new Error('__CANCELLED__');
+            if (encoderError) throw encoderError;
+
+            const tSec = f / FPS;
+            const renderT = Math.min(tSec, Math.max(0.001, state.totalDuration - 0.001));
+            state.currentTime = renderT;
+            const info = renderAtTime(renderT);
+
+            const timestampUs = Math.round((f * 1_000_000) / FPS);
+            const vFrame = new VideoFrame(canvas, { timestamp: timestampUs, duration: frameDurUs });
+            try {
+              videoEncoder.encode(vFrame, { keyFrame: f % (FPS * 2) === 0 });
+            } finally {
+              vFrame.close();
+            }
+
+            while (videoEncoder.encodeQueueSize > 4 && !state.exportCancelRequested && !encoderError) {
+              await new Promise(r => setTimeout(r, 4));
+            }
+
+            if (f % 3 === 0 || f === totalExportFrames - 1) {
+              updateTimelineUI();
+              const pct = clamp(((f + 1) / totalExportFrames) * 88, 0, 88);
+              const scNum = (info ? info.sceneIdx : 0) + 1;
+              const tailTag = tSec >= state.totalDuration ? ' • Tail Hold' : '';
+              const msg = `Rendering Frame ${f + 1} / ${totalExportFrames} • Scene ${scNum} of ${state.scenes.length}${tailTag}`;
+              exportProgressBar.style.width = `${pct.toFixed(1)}%`;
+              overlayProgressText.textContent = `${msg} (${pct.toFixed(0)}%)`;
+              exportStatusText.textContent = msg;
+              await new Promise(r => setTimeout(r, 0));
+            }
+          }
+
+          if (state.exportCancelRequested) throw new Error('__CANCELLED__');
+          if (encoderError) throw encoderError;
+
+          // Encode 48kHz stereo PCM voiceover in clean planar chunks
+          overlayProgressText.textContent = 'Encoding AAC voiceover audio… (92%)';
+          exportStatusText.textContent = 'Encoding 48kHz stereo AAC audio track…';
+          exportProgressBar.style.width = '92%';
+          await new Promise(r => setTimeout(r, 0));
+
+          const ch0 = renderedAudio.getChannelData(0);
+          const ch1 = renderedAudio.numberOfChannels > 1 ? renderedAudio.getChannelData(1) : ch0;
+          const totalSamples = renderedAudio.length;
+          const chunkFrames = 4800; // 0.1s per chunk
+
+          for (let offset = 0; offset < totalSamples; offset += chunkFrames) {
+            if (state.exportCancelRequested) throw new Error('__CANCELLED__');
+            if (encoderError) throw encoderError;
+
+            const count = Math.min(chunkFrames, totalSamples - offset);
+            const planar = new Float32Array(count * 2);
+            planar.set(ch0.subarray(offset, offset + count), 0);
+            planar.set(ch1.subarray(offset, offset + count), count);
+
+            const audioData = new AudioData({
+              format: 'f32-planar',
+              sampleRate: 48000,
+              numberOfFrames: count,
+              numberOfChannels: 2,
+              timestamp: Math.round((offset * 1_000_000) / 48000),
+              data: planar
+            });
+            try {
+              audioEncoder.encode(audioData);
+            } finally {
+              audioData.close();
+            }
+
+            while (audioEncoder.encodeQueueSize > 8 && !state.exportCancelRequested && !encoderError) {
+              await new Promise(r => setTimeout(r, 4));
+            }
+          }
+
+          overlayProgressText.textContent = 'Finalizing MP4 container… (97%)';
+          exportStatusText.textContent = 'Flushing encoders & muxing MP4…';
+          exportProgressBar.style.width = '97%';
+
+          await videoEncoder.flush();
+          await audioEncoder.flush();
+          if (encoderError) throw encoderError;
+
+          videoEncoder.close(); videoEncoder = null;
+          audioEncoder.close(); audioEncoder = null;
+          muxer.finalize();
+
+          const mp4Blob = new Blob([target.buffer], { type: 'video/mp4' });
+          triggerBlobDownload(mp4Blob, 'mp4', `Done! HQ Frame-by-Frame MP4 (${totalExportFrames} frames, ${state.scenes.length} scenes + VO)`);
+        } catch (err) {
+          if (videoEncoder) { try { videoEncoder.close(); } catch {} }
+          if (audioEncoder) { try { audioEncoder.close(); } catch {} }
+          if (err && err.message === '__CANCELLED__') {
+            exportStatusText.textContent = 'Render cancelled.';
+            exportProgressBar.style.width = '0%';
+          } else {
+            state.exporting = false;
+            state.exportMode = null;
+            exportOverlay.classList.remove('active');
+            setEditingLocked(false);
+            updateVoiceoverGateUI();
+            return exportRealTimeMediaRecorder(exportTotalDuration, `HQ MP4 encoder error (${err.message || err}) — fell back to Real-Time Safe Mode.`);
+          }
+        } finally {
+          if (state.exportMode === 'hq_mp4') {
+            state.exporting = false;
+            state.exportMode = null;
+            exportOverlay.classList.remove('active');
+            setEditingLocked(false);
+            updateVoiceoverGateUI();
+          }
+        }
       }
 
       function pickSupportedMimeType() {
         if (typeof MediaRecorder === 'undefined') return null;
-        for (const mime of [
-          'video/mp4;codecs=avc1.42E01E,mp4a.40.2',
-          'video/mp4;codecs=avc1,mp4a.40.2',
-          'video/mp4',
-          'video/webm;codecs=vp9,opus',
-          'video/webm;codecs=vp8,opus',
-          'video/webm;codecs=vp9',
-          'video/webm;codecs=vp8',
-          'video/webm'
-        ]) {
+        for (const mime of ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm', 'video/mp4']) {
           if (MediaRecorder.isTypeSupported(mime)) return mime;
         }
         return '';
       }
 
-      async function startFinalizeAndExport() {
-        if (state.exporting || !isVoiceoverReady() || state.ttsGenerating || state.micRecorder) return;
-
+      async function exportRealTimeMediaRecorder(exportTotalDuration, fallbackNotice = '') {
         const mimeType = pickSupportedMimeType();
         if (mimeType === null || typeof canvas.captureStream !== 'function') {
           exportStatusText.textContent = 'Error: MediaRecorder or captureStream not supported in this browser.';
           return;
         }
 
-        setPlaying(false);
-        stopMiniAudio();
-        stopBrowserSpeechPreview();
-        setActiveStep(3);
-
+        state.exporting = true;
+        state.exportMode = 'realtime_warmup';
         state.exportCancelRequested = false;
         downloadExportLink.classList.remove('visible');
         exportProgressBar.style.width = '0%';
+        exportOverlay.classList.add('active');
+        setEditingLocked(true);
+        updateVoiceoverGateUI();
+
+        // 1. 0.5s Pre-render warm-up so canvas & codecs settle cleanly on frame 0
         state.currentTime = 0;
         renderAtTime(0);
         updateTimelineUI();
+        overlayProgressText.textContent = fallbackNotice ? `${fallbackNotice} Warming up (0.5s)…` : 'Warming up renderer (0.5s)…';
+        exportStatusText.textContent = fallbackNotice || 'Warming up Real-Time Safe Mode renderer (0.5s)…';
 
-        const videoStream = canvas.captureStream(FPS);
-        const tracks = [...videoStream.getVideoTracks()];
+        const warmStart = performance.now();
+        while (performance.now() - warmStart < 500) {
+          if (state.exportCancelRequested) {
+            state.exporting = false;
+            state.exportMode = null;
+            exportOverlay.classList.remove('active');
+            setEditingLocked(false);
+            updateVoiceoverGateUI();
+            exportStatusText.textContent = 'Render cancelled.';
+            return;
+          }
+          await new Promise(r => setTimeout(r, 40));
+        }
+
+        // 2. Capture stream with manual 24fps requestFrame() when supported
+        let videoStream = canvas.captureStream(0);
+        let videoTrack = videoStream.getVideoTracks()[0] || null;
+        if (!videoTrack || typeof videoTrack.requestFrame !== 'function') {
+          videoStream = canvas.captureStream(FPS);
+          videoTrack = videoStream.getVideoTracks()[0] || null;
+        }
+        const tracks = videoTrack ? [videoTrack] : [];
 
         const AudioCtx = window.AudioContext || window.webkitAudioContext;
         const actx = new AudioCtx();
         if (actx.state === 'suspended') await actx.resume().catch(() => {});
         const mediaDest = actx.createMediaStreamDestination();
-        const sources = scheduleVoiceoverOnContext(actx, mediaDest, 0, state.totalDuration, actx.destination);
+        const leadIn = 0.06;
+        const sources = scheduleVoiceoverOnContext(actx, mediaDest, 0, state.totalDuration, actx.destination, leadIn);
 
         state.exportAudioCtx = actx;
         state.exportActiveSources = sources;
+        state.exportAudioStartTime = actx.currentTime + leadIn;
+        state.exportTotalDuration = exportTotalDuration;
+        state.exportVideoTrack = videoTrack;
+        state.exportLastFrameIdx = -1;
         tracks.push(...mediaDest.stream.getAudioTracks());
 
         const combinedStream = new MediaStream(tracks);
@@ -4270,12 +5214,13 @@
           for (const src of state.exportActiveSources) { try { src.stop(); src.disconnect(); } catch {} }
           state.exportActiveSources = [];
           if (state.exportAudioCtx) { state.exportAudioCtx.close().catch(() => {}); state.exportAudioCtx = null; }
+          state.exportVideoTrack = null;
 
           const wasCancelled = state.exportCancelRequested;
           state.exporting = false;
+          state.exportMode = null;
           exportOverlay.classList.remove('active');
           setEditingLocked(false);
-          updateElSpeedControlUI();
           updateVoiceoverGateUI();
 
           if (wasCancelled) {
@@ -4287,39 +5232,44 @@
           const outType = (recorder.mimeType || mimeType || 'video/webm').split(';')[0];
           const ext = outType.includes('mp4') ? 'mp4' : 'webm';
           const blob = new Blob(chunks, { type: outType });
-
-          if (state.exportBlobUrl) URL.revokeObjectURL(state.exportBlobUrl);
-          state.exportBlobUrl = URL.createObjectURL(blob);
-
-          const slug = state.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'stickman-video';
-          const filename = `${slug}-1080x1920-24fps-vo.${ext}`;
-          downloadExportLink.href = state.exportBlobUrl;
-          downloadExportLink.download = filename;
-          downloadExportLink.textContent = `Download ${filename} (${(blob.size / (1024 * 1024)).toFixed(2)} MB)`;
-          downloadExportLink.classList.add('visible');
-          exportStatusText.textContent = `Done! Exported ${state.scenes.length} scenes + voiceover (${(blob.size / (1024 * 1024)).toFixed(2)} MB)`;
-          exportProgressBar.style.width = '100%';
-
-          const a = document.createElement('a');
-          a.href = state.exportBlobUrl;
-          a.download = filename;
-          document.body.appendChild(a);
-          a.click();
-          a.remove();
+          const prefix = fallbackNotice
+            ? `Done (Safe Mode Fallback)! Exported ${state.scenes.length} scenes + VO`
+            : `Done! Safe Mode exported ${state.scenes.length} scenes + VO (+${state.tailHold.toFixed(1)}s tail hold)`;
+          triggerBlobDownload(blob, ext, prefix);
         };
 
         state.exportRecorder = recorder;
-        state.exporting = true;
         state.exportPerfStart = performance.now();
-        exportOverlay.classList.add('active');
-        setEditingLocked(true);
-        updateVoiceoverGateUI();
+        state.exportMode = 'realtime_webm';
         recorder.start(250);
+        // Push initial frame immediately
+        renderAtTime(0);
+        if (videoTrack && typeof videoTrack.requestFrame === 'function') {
+          try { videoTrack.requestFrame(); } catch {}
+        }
+      }
+
+      async function startFinalizeAndExport() {
+        if (state.exporting || !isVoiceoverReady() || state.ttsGenerating || state.micRecorder) return;
+
+        setPlaying(false);
+        stopMiniAudio();
+        stopBrowserSpeechPreview();
+        setActiveStep(3);
+
+        const exportTotalDuration = state.totalDuration + Math.max(0, state.tailHold || 0);
+        if (state.renderEngine === 'hq_mp4') {
+          await exportFrameByFrameMp4(exportTotalDuration);
+        } else {
+          await exportRealTimeMediaRecorder(exportTotalDuration);
+        }
       }
 
       function finishExport() {
         if (!state.exporting) return;
-        if (state.exportRecorder && state.exportRecorder.state !== 'inactive') state.exportRecorder.stop();
+        if (state.exportMode === 'realtime_webm' && state.exportRecorder && state.exportRecorder.state !== 'inactive') {
+          state.exportRecorder.stop();
+        }
       }
 
       /* =========================================================================
@@ -4438,54 +5388,7 @@
         setTimeout(() => { copyAllVoBtn.textContent = orig; }, 1400);
       });
 
-      // Tab A: AI Voice Listeners (ElevenLabs + Local Edge-TTS)
-      providerElBtn.addEventListener('click', () => setTtsProvider('elevenlabs'));
-      providerLocalBtn.addEventListener('click', () => setTtsProvider('local'));
-
-      elApiKeyInput.addEventListener('input', () => {
-        try { localStorage.setItem(EL_LS_KEY, getElevenLabsApiKey()); } catch {}
-        updateTopTtsStatusUI();
-      });
-      elToggleKeyBtn.addEventListener('click', () => {
-        const hidden = elApiKeyInput.type === 'password';
-        elApiKeyInput.type = hidden ? 'text' : 'password';
-        elToggleKeyBtn.textContent = hidden ? 'Hide' : 'Show';
-      });
-      elClearKeyBtn.addEventListener('click', () => {
-        if (state.exporting) return;
-        elApiKeyInput.value = '';
-        elApiKeyInput.type = 'password';
-        elToggleKeyBtn.textContent = 'Show';
-        try { localStorage.removeItem(EL_LS_KEY); } catch {}
-        updateTopTtsStatusUI();
-      });
-      elLoadVoicesBtn.addEventListener('click', handleLoadElevenLabsVoices);
-      elModelSelect.addEventListener('change', () => {
-        try { localStorage.setItem(EL_LS_MODEL, elModelSelect.value); } catch {}
-        updateElSpeedControlUI();
-        updateElCharEstimate();
-      });
-      elVoiceSelect.addEventListener('change', () => {
-        elVoiceIdInput.value = elVoiceSelect.value;
-        try { localStorage.setItem(EL_LS_VOICE_ID, elVoiceSelect.value); } catch {}
-      });
-      elVoiceIdInput.addEventListener('input', () => {
-        const v = elVoiceIdInput.value.trim();
-        try { localStorage.setItem(EL_LS_VOICE_ID, v); } catch {}
-        if (Array.from(elVoiceSelect.options).some(o => o.value === v)) {
-          elVoiceSelect.value = v;
-        }
-      });
-      elStabilitySlider.addEventListener('input', () => {
-        elStabilityVal.textContent = parseFloat(elStabilitySlider.value).toFixed(2);
-      });
-      elSimilaritySlider.addEventListener('input', () => {
-        elSimilarityVal.textContent = parseFloat(elSimilaritySlider.value).toFixed(2);
-      });
-      elSpeedSlider.addEventListener('input', () => {
-        updateElSpeedControlUI();
-      });
-
+      // Tab A: AI Voice Listeners
       recheckTtsBtn.addEventListener('click', () => checkTtsHealth());
       copyTtsCmdBtn.addEventListener('click', async () => {
         await copyTextToClipboard('python3 tts_server.py');
@@ -4582,6 +5485,71 @@
         if (state.playing) setPlaying(true, state.previewStopTime);
       });
 
+      // Tab A: AI Provider Listeners (ElevenLabs Cloud + Local Edge-TTS)
+      providerElBtn.addEventListener('click', () => setTtsProvider('elevenlabs'));
+      providerLocalBtn.addEventListener('click', () => setTtsProvider('local'));
+
+      elApiKeyInput.addEventListener('input', () => {
+        try { localStorage.setItem(EL_LS_KEY, getElevenLabsApiKey()); } catch {}
+        updateTopTtsStatusUI();
+      });
+      elToggleKeyBtn.addEventListener('click', () => {
+        const hidden = elApiKeyInput.type === 'password';
+        elApiKeyInput.type = hidden ? 'text' : 'password';
+        elToggleKeyBtn.textContent = hidden ? 'Hide' : 'Show';
+      });
+      elClearKeyBtn.addEventListener('click', () => {
+        if (state.exporting) return;
+        elApiKeyInput.value = '';
+        elApiKeyInput.type = 'password';
+        elToggleKeyBtn.textContent = 'Show';
+        try { localStorage.removeItem(EL_LS_KEY); } catch {}
+        updateTopTtsStatusUI();
+      });
+      elLoadVoicesBtn.addEventListener('click', handleLoadElevenLabsVoices);
+      elModelSelect.addEventListener('change', () => {
+        try { localStorage.setItem(EL_LS_MODEL, elModelSelect.value); } catch {}
+        updateElSpeedControlUI();
+        updateElCharEstimate();
+      });
+      elVoiceSelect.addEventListener('change', () => {
+        elVoiceIdInput.value = elVoiceSelect.value;
+        try { localStorage.setItem(EL_LS_VOICE_ID, elVoiceSelect.value); } catch {}
+      });
+      elVoiceIdInput.addEventListener('input', () => {
+        const v = elVoiceIdInput.value.trim();
+        try { localStorage.setItem(EL_LS_VOICE_ID, v); } catch {}
+        if (Array.from(elVoiceSelect.options).some(o => o.value === v)) {
+          elVoiceSelect.value = v;
+        }
+      });
+      elStabilitySlider.addEventListener('input', () => {
+        elStabilityVal.textContent = parseFloat(elStabilitySlider.value).toFixed(2);
+      });
+      elSimilaritySlider.addEventListener('input', () => {
+        elSimilarityVal.textContent = parseFloat(elSimilaritySlider.value).toFixed(2);
+      });
+      elSpeedSlider.addEventListener('input', () => {
+        updateElSpeedControlUI();
+      });
+
+      // Scene Pacing & Export Tail Hold Sliders
+      breathingRoomSlider.addEventListener('input', () => {
+        state.sceneBreathingRoom = parseFloat(breathingRoomSlider.value) || 0.45;
+        breathingRoomVal.textContent = `${state.sceneBreathingRoom.toFixed(2)}s`;
+      });
+      tailHoldSlider.addEventListener('input', () => {
+        state.tailHold = parseFloat(tailHoldSlider.value) || 0;
+        tailHoldVal.textContent = `${state.tailHold.toFixed(1)}s`;
+        recomputeTimelineMetrics();
+      });
+
+      // Step 3 Render Engine Selector
+      renderEngineSelect.addEventListener('change', () => {
+        state.renderEngine = renderEngineSelect.value === 'realtime_webm' ? 'realtime_webm' : 'hq_mp4';
+        updateRenderEngineUI();
+      });
+
       // Step 3 & Docked Footer Actions
       function handlePreviewFullSynced() {
         if (state.exporting || !isVoiceoverReady()) return;
@@ -4633,18 +5601,12 @@
       /* =========================================================================
        * INIT
        * ========================================================================= */
-      const summaryFormatEl = document.getElementById('summaryFormat');
-      if (summaryFormatEl) {
-        const detectedMime = pickSupportedMimeType() || '';
-        const fmtTag = detectedMime.includes('mp4') ? 'MP4' : (detectedMime ? 'WebM' : 'N/A');
-        summaryFormatEl.textContent = `1080×1920 • 24fps (${fmtTag})`;
-      }
       animationRefPreview.textContent = buildAnimationReferenceText();
-      initElevenLabsFromStorage();
       applyPreset('os_default', false);
       setActiveStep(1);
       setVoTab('ai');
-      if (state.ttsProvider === 'local') checkTtsHealth();
+      initElevenLabsFromStorage();
+      probeWebCodecsSupport();
       requestAnimationFrame(tick);
     })();
   </script>
