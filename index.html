@@ -138,6 +138,12 @@
     .safe-zone-right { position: absolute; top: 38%; right: 0; bottom: 18%; width: 14%; background: rgba(239,68,68,0.14); border-left: 1px dashed rgba(239,68,68,0.7); border-top: 1px dashed rgba(239,68,68,0.7); border-bottom: 1px dashed rgba(239,68,68,0.7); }
     .safe-zone-bottom { position: absolute; left: 0; right: 0; bottom: 0; height: 18%; background: rgba(239,68,68,0.14); border-top: 1px dashed rgba(239,68,68,0.7); }
     .beat-cue-badge { font-family: var(--font-mono); font-size: 10px; font-weight: 700; color: #93C5FD; background: rgba(37,99,235,0.16); border: 1px solid rgba(59,130,246,0.38); border-radius: 999px; padding: 1px 7px; white-space: nowrap; }
+    .role-tag { font-family: var(--font-mono); font-size: 9.5px; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; border-radius: 999px; padding: 1px 6px; white-space: nowrap; border: 1px solid var(--border-strong); color: var(--text-muted); background: var(--surface-3); }
+    .role-tag.role-hook { color: #38BDF8; background: rgba(56,189,248,0.14); border-color: rgba(56,189,248,0.42); }
+    .role-tag.role-conflict { color: #FCA5A5; background: rgba(239,68,68,0.16); border-color: rgba(239,68,68,0.45); }
+    .role-tag.role-step { color: #FDE68A; background: rgba(245,158,11,0.14); border-color: rgba(245,158,11,0.42); }
+    .role-tag.role-climax { color: #86EFAC; background: rgba(34,197,94,0.16); border-color: rgba(34,197,94,0.45); }
+    .role-tag.role-outro { color: #DDD6FE; background: rgba(139,92,246,0.16); border-color: rgba(139,92,246,0.45); }
     .pacing-box { display: flex; flex-direction: column; gap: 7px; padding: 9px 10px; border-radius: 8px; background: var(--surface-2); border: 1px solid var(--border); }
     .el-input, .text-input { width: 100%; background: var(--surface-3); color: var(--text); border: 1px solid var(--border-strong); border-radius: 7px; padding: 6px 9px; font-size: 11.5px; font-family: var(--font-mono); outline: none; }
     .el-input:focus, .text-input:focus { border-color: var(--accent); }
@@ -671,7 +677,7 @@
               <textarea
                 id="scriptImporterInput"
                 class="importer-textarea"
-                placeholder="Paste JSON (even wrapped in ```json fences) or a plain-text script prompt from any AI. Leave empty and click '1. Separate into Scenes' to use the selected preset!"
+                placeholder="Paste ANY plain-text story, Markdown breakdown (#### Scene 1 / Voiceover:), or JSON script (even in ```json fences). Leave empty and click '1. Separate into Scenes' to use the selected preset!"
               ></textarea>
 
               <div class="btn-row">
@@ -900,6 +906,8 @@
               <span class="section-title">Separated Scenes (<span id="sceneCardsCount">8</span>)</span>
               <span id="step2TotalDurBadge" style="font-family:var(--font-mono);font-size:11px;color:var(--text-dim);">Total: 64.0s</span>
             </div>
+
+            <div id="step2ArcSummary" class="importer-status ok" style="display:none;margin-top:-2px;"></div>
 
             <!-- Individual Scene Cards Container -->
             <div id="sceneCardsList" class="scene-cards-list"></div>
@@ -1353,6 +1361,7 @@
 
       const sceneCardsCount = document.getElementById('sceneCardsCount');
       const step2TotalDurBadge = document.getElementById('step2TotalDurBadge');
+      const step2ArcSummary = document.getElementById('step2ArcSummary');
       const sceneCardsList = document.getElementById('sceneCardsList');
 
       // Step 3 & Gate Footer
@@ -3284,124 +3293,700 @@
         return null;
       }
 
-      function autoDirectFromText(text, idx, total) {
-        const lower = text.toLowerCase();
-        let prop = 'none', color = STYLE.kurcorNavy, pose = ['wave', 'talk', 'point_up', 'thinking'][idx % 4];
-        let emotion = ['happy', 'neutral', 'smug', 'confused'][idx % 4], background = 'grid_light';
-        let enter = idx === 0 ? 'walk_in_left' : (idx % 2 === 0 ? 'slide_left' : 'pop');
-        let camera = idx === 0 ? 'zoom_in' : (idx % 3 === 1 ? 'beat2_zoom' : 'static');
-        let transition = idx === 0 ? 'cut' : ['wipe', 'slide_left', 'zoom_punch', 'flash'][idx % 4];
-        let beat2 = { pose: 'point_up', emotion: 'smug' };
-        const objects = [], vfx = [], bubbles = [], has = (re) => re.test(lower);
+      /* =========================================================================
+       * SMART PLAIN-TEXT / MARKDOWN SEGMENTER & NARRATIVE-ARC AUTO-DIRECTOR
+       * ========================================================================= */
+      const NARRATIVE_SHIFT_RE = /^(?:["'“‘(\[]*\s*)(?:una|pangalawa|pangatlo|pang-?apat|panlima|pang-?anim|pang-?pito|step\s*\d+|tip\s*#?\d+|number\s*\d+|#\d+|\d+[.)]\s+|first(?:ly)?|second(?:ly)?|third(?:ly)?|fourth|next|then|after\s+that|pero|ngunit|kaso|but|however|suddenly|bigla(?:ng)?|tapos\s+bigla|plot\s+twist|moment\s+of\s+truth|the\s+moment\s+of\s+truth|lesson|ang\s+lesson|moral|conclusion|finally|in\s+the\s+end|sa\s+huli|sa\s+wakas|tandaan|remember|pro\s+tip|comment\s+na|i-?comment|save\s+this|follow\s+for)\b/i;
 
-        if (has(/\b(error|bug|crash|lag|freeze|fail|sira|broken|bsod|down|panic)\b/)) {
-          pose = 'talk'; emotion = 'confused'; background = 'danger_tint'; prop = 'glasses';
-          camera = 'shake_hit'; transition = 'flash';
-          beat2 = { pose: 'panic', emotion: 'shocked' };
-          objects.push({ type: 'error_box', x: 0.68, y: 0.42, color: '#ef4444', motion: 'drop', at: 0.4, label: 'ERROR' }, { type: 'laptop', x: 0.68, y: 0.64, color: '#ef4444', motion: 'shake' });
-          bubbles.push({ text: 'Hala?!', x: 0.34, y: 0.34, at: 0.45, until: 0.95, style: 'shout', tail: 'left' });
-          vfx.push('red_alert', 'exclamation', 'sweat_drop');
-        } else if (has(/\b(car|airbag|bangga|drive|kotse|brake|accident|traffic)\b/)) {
-          pose = 'panic'; emotion = 'shocked'; background = 'danger_tint'; prop = 'visor';
-          camera = 'shake_hit'; transition = 'flash';
-          beat2 = { pose: 'panic', emotion: 'shocked' };
-          objects.push({ type: 'car', x: 0.68, y: 0.62, color: '#ef4444', motion: 'slide_right' });
-          objects.push(has(/\b(wall|pader|hit|bangga)\b/) ? { type: 'wall', x: 0.85, y: 0.56, color: '#d97757', motion: 'pop' } : { type: 'airbag', x: 0.62, y: 0.42, color: '#ef4444', motion: 'pulse', at: 0.45, label: 'IMPACT!' });
-          vfx.push('speedlines', 'smoke', 'exclamation');
-        } else if (has(/\b(router|wifi|wi-fi|modem|signal|ping|internet)\b/)) {
-          pose = 'thinking'; emotion = 'confused'; background = 'danger_tint'; prop = 'hoodie';
-          camera = 'beat2_zoom';
-          beat2 = { pose: 'facepalm', emotion: 'angry' };
-          objects.push({ type: 'router', x: 0.70, y: 0.56, color: '#334155', motion: 'shake', label: 'NO NET' });
-          vfx.push('lightning', 'sweat_drop');
-        } else if (has(/\b(rj45|ethernet|utp|lan|crimp)\b/)) {
-          pose = 'point_down'; emotion = 'smug'; prop = 'vest'; camera = 'beat2_zoom';
-          beat2 = { pose: 'point_up', emotion: 'happy' };
-          objects.push({ type: 'rj45', x: 0.70, y: 0.44, color: '#38bdf8', motion: 'drop', label: 'RJ45' }, { type: 'cable', x: 0.68, y: 0.64, color: '#f97316', motion: 'slide_right' }); vfx.push('sparkles');
-        } else if (has(/\b(cable|wire|cord|plug|koneksyon)\b/)) {
-          pose = 'shove'; emotion = 'angry'; prop = 'vest';
-          beat2 = { pose: 'point_up', emotion: 'smug' };
-          objects.push({ type: 'cable', x: 0.68, y: 0.58, color: '#f97316', motion: 'slide_right' }); vfx.push('speedlines');
-        } else if (has(/\b(server|network|printer|office|share|email|mail)\b/)) {
-          pose = 'talk'; emotion = 'neutral'; prop = 'vest'; camera = 'pan_right';
-          beat2 = { pose: 'point_up', emotion: 'happy' };
-          objects.push(has(/\b(printer|print)\b/) ? { type: 'printer', x: 0.70, y: 0.58, color: '#cbd5e1', motion: 'pop' } : { type: 'server', x: 0.72, y: 0.54, color: '#f97316', motion: 'pulse', label: 'SERVER' });
-          if (has(/\b(mail|email|message|packet|send|padala)\b/)) objects.push({ type: 'envelope', x: 0.52, y: 0.38, color: '#f97316', motion: 'fly_to', toX: 0.72, toY: 0.44, at: 0.35 });
-          vfx.push('speedlines');
-        } else if (has(/\b(coffee|kape|espresso|caffeine|morning|puyat|late night)\b/)) {
-          pose = 'facepalm'; emotion = 'tired'; background = 'grid_warm'; prop = 'hoodie'; camera = 'zoom_in';
-          beat2 = { pose: 'talk', emotion: 'happy' };
-          objects.push({ type: 'coffee', x: 0.70, y: 0.58, color: '#f59e0b', motion: 'float', label: 'FUEL' }); vfx.push('sweat_drop');
-        } else if (has(/\b(brain|utak|ai|smart|genius|algorithm|learn|matuto|memory)\b/)) {
-          pose = 'thinking'; emotion = 'confused'; background = 'grid_warm'; prop = 'glasses'; camera = 'beat2_zoom';
-          beat2 = { pose: 'point_up', emotion: 'smug' };
-          objects.push({ type: 'brain', x: 0.70, y: 0.46, color: '#f472b6', motion: 'pulse', label: 'BIG BRAIN' }); vfx.push('sparkles', 'lightning');
-        } else if (has(/\b(phone|mobile|cellphone|cp|app|touchscreen|swipe|tiktok|reels|battery|lowbat)\b/)) {
-          pose = has(/\b(run|fast|bilis|jog)\b/) ? 'run' : 'talk'; emotion = 'happy'; prop = 'headband'; camera = 'zoom_in';
-          beat2 = { pose: 'point_up', emotion: 'smug' };
-          objects.push({ type: 'phone', x: 0.70, y: 0.54, color: '#22c55e', motion: 'float' });
-          if (has(/\b(battery|lowbat|charge|tipid)\b/)) objects.push({ type: 'battery', x: 0.46, y: 0.36, color: '#22c55e', motion: 'pulse', at: 0.4, label: '5%' });
-          vfx.push('sparkles');
-        } else if (has(/\b(robot|real-time|rtos|stopwatch|timer|millisecond|delay|oras|speed|fast|bilis)\b/)) {
-          pose = 'run'; emotion = 'smug'; prop = 'visor'; camera = 'pan_left';
-          beat2 = { pose: 'point_up', emotion: 'happy' };
-          objects.push({ type: 'stopwatch', x: 0.68, y: 0.40, color: '#84cc16', motion: 'pulse', label: '0.001s' }, { type: 'robot_arm', x: 0.72, y: 0.64, color: '#84cc16', motion: 'slide_right' });
-          vfx.push('speedlines', 'checkmark');
-        } else if (has(/\b(laptop|pc|desktop|computer|code|coding|program|multitask|type|typing)\b/)) {
-          pose = has(/\b(multitask|juggle|sabay)\b/) ? 'juggle' : 'typing'; emotion = 'neutral';
-          if (has(/\b(night|gabi|dark|midnight|puyat)\b/)) background = 'grid_night';
-          prop = 'headphones'; camera = 'beat2_zoom';
-          beat2 = { pose: 'point_up', emotion: 'smug' };
-          objects.push({ type: 'laptop', x: 0.70, y: 0.59, color: '#2563eb', motion: 'pop', label: 'DEV' }); vfx.push('sparkles');
-        } else if (has(/\b(security|hack|virus|firewall|protect|safe|password|scam|shield)\b/)) {
-          pose = 'shove'; emotion = 'angry'; background = 'grid_night'; prop = 'hoodie'; camera = 'shake_hit';
-          beat2 = { pose: 'point_up', emotion: 'smug' };
-          objects.push({ type: 'shield', x: 0.70, y: 0.54, color: '#22c55e', motion: 'pulse', label: 'SAFE' }); vfx.push('stop_sign', 'checkmark');
-        } else if (has(/\b(money|pera|sweldo|budget|coin|price|presyo|business|crypto|invest|ipon)\b/)) {
-          pose = 'talk'; emotion = 'happy'; background = 'grid_warm'; prop = 'tie'; camera = 'beat2_zoom';
-          beat2 = { pose: 'celebrate', emotion: 'laugh' };
-          objects.push({ type: 'coin_stack', x: 0.70, y: 0.60, color: '#facc15', motion: 'grow', label: 'PROFIT' }); vfx.push('sparkles');
-        } else if (has(/\b(rocket|launch|boost|upgrade|grow|startup|level up)\b/)) {
-          pose = 'point_up'; emotion = 'happy'; prop = 'crown'; camera = 'zoom_out';
-          beat2 = { pose: 'celebrate', emotion: 'laugh' };
-          objects.push({ type: 'rocket', x: 0.70, y: 0.52, color: '#ef4444', motion: 'float', label: 'BOOST' }); vfx.push('speedlines', 'smoke');
-        } else if (has(/\b(load|loading|wait|hintay|mabagal|slow|buffering|tired|pagod|faint)\b/)) {
-          pose = 'thinking'; emotion = 'tired'; prop = 'glasses';
-          beat2 = { pose: has(/\b(faint|pagod|tired|pass out)\b/) ? 'faint' : 'facepalm', emotion: 'tired' };
-          vfx.push('loading_spinner', 'sweat_drop');
-        } else if (has(/\b(crate|box|batch|queue|package|deliver|kahon)\b/)) {
-          pose = 'shove'; emotion = 'neutral'; prop = 'cap';
-          beat2 = { pose: 'talk', emotion: 'happy' };
-          objects.push({ type: 'crate', x: 0.70, y: 0.60, color: '#c2854b', motion: 'slide_right' }); vfx.push('checkmark');
-        } else if (has(/\b(stop|bawal|wag|huwag|warning|babala|danger)\b/)) {
-          pose = 'panic'; emotion = 'shocked'; background = 'danger_tint'; prop = 'vest'; camera = 'shake_hit';
-          beat2 = { pose: 'point_up', emotion: 'angry' };
-          vfx.push('stop_sign', 'exclamation');
-        } else if (has(/\b(idea|tip|trick|secret|alam mo ba|bakit|paano|think|isip|tanong)\b/)) {
-          pose = 'thinking'; emotion = 'confused'; background = 'grid_warm'; prop = 'none'; camera = 'beat2_zoom';
-          beat2 = { pose: 'point_up', emotion: 'smug' };
-          objects.push({ type: 'lightbulb', x: 0.70, y: 0.44, color: '#facc15', motion: 'drop', at: 0.45, label: 'TIP!' }); vfx.push('question', 'sparkles');
-        } else if (has(/\b(comment|end|follow|share|subscribe|like|outro|recap|salamat|thank|done|tapos|podcast|mic)\b/) || idx === total - 1) {
-          pose = 'wave'; emotion = 'happy'; prop = 'mic'; camera = 'zoom_out'; transition = 'zoom_punch';
-          beat2 = { pose: 'celebrate', emotion: 'laugh' };
-          vfx.push('confetti', 'sparkles');
+      const ROLE_CONFLICT_RE = /\b(error|sira|panic|down|bug|mali|nagkapalit|walang\s+undo|crash|lag|fail|failed|broken|bsod|sablay|kabado|nawala|ubos\s+na\s+oras|wrong|stuck|freeze|no\s+signal|disconnected|timeout|404|500|503|nagkamali|maling)\b/i;
+      const ROLE_STEP_RE = /\b(una|pangalawa|pangatlo|pang-?apat|panlima|pang-?anim|step\s*\d*|t568b|t568a|paano|lesson|tip|remember|tandaan|lock-?in|guide|check|gawin|first|second|third|next|formula|method|technique|color\s*code|pinout|strip|align|crimp|insert|pinutol|sinunod|pinantay|ipasok)\b/i;
+      const ROLE_CLIMAX_RE = /\b(pasado|kumpleto|boom|connected|done|solved|instant|moment\s+of\s+truth|click|panalo|one,\s*two,\s*three|1,\s*2,\s*3|success|green\s+light|back\s+online|working|gumana|naayos|passed|victory|perfect|nag-?blink|ayun\s+na)\b/i;
+      const ROLE_OUTRO_RE = /\b(comment|follow|share|subscribe|like|aminin|kayo|save\s+this|outro|recap|salamat|thank\s+you|tag\s+mo|drop\s+a|sabihin\s+mo|sa\s+baba)\b/i;
+
+      const DIRECTION_LABEL_RE = /^\s*(?:[-*•]\s*)?(?:\*{1,2}|_{1,2})?\s*(top\s*title|scene\s*title|background\s*(?:&|and)?\s*camera|background|camera|animation\s*flow|animation|visuals?|visual\s*direction|visual\s*notes?|actions?|objects?|props?|vfx|effects?|transition|poses?|emotions?|characters?|sfx|sound\s*effects?|music|mood|notes?|timing|lighting|beat\s*\d+\s*visual)\s*(?:\*{1,2}|_{1,2})?\s*:\s*(.*)$/i;
+      const SPOKEN_LABEL_RE = /^\s*(?:[-*•]\s*)?(?:\*{1,2}|_{1,2})?\s*(voiceover|voice\s*over|vo|narration|narrator|spoken|dialogue|dialog|script|caption|captions|line|lines|kurcor|host)\s*(?:\*{1,2}|_{1,2})?\s*:\s*(.*)$/i;
+      const SCENE_HEADING_RE = /^\s*(?:#{1,6}\s*)?(?:\*{1,2})?\s*scene\s*(\d+)\b(.*)$/i;
+
+      function countSpokenWords(str) {
+        return String(str || '').replace(/\|/g, ' ').replace(/[^\p{L}\p{N}\s'-]/gu, ' ').trim().split(/\s+/).filter(Boolean).length;
+      }
+
+      function stripMarkdownFormatting(text) {
+        let s = String(text || '');
+        s = s.replace(/^\s*(?:#{1,6}\s+|>\s*|[-*•]\s+)/gm, '');
+        s = s.replace(/`([^`]+)`/g, '$1');
+        s = s.replace(/\*\*([^*]+)\*\*/g, '$1');
+        s = s.replace(/__([^_]+)__/g, '$1');
+        s = s.replace(/(^|[\s(])\*([^*\n]+)\*(?=$|[\s.,!?;:)])/g, '$1$2');
+        s = s.replace(/(^|[\s(])_([^_\n]+)_(?=$|[\s.,!?;:)])/g, '$1$2');
+        s = s.replace(/[*#_`>]/g, '');
+        s = s.replace(/\s+/g, ' ').trim();
+        // Strip outer quote pair if entire string is wrapped in quotes
+        if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith('“') && s.endsWith('”')) || (s.startsWith("'") && s.endsWith("'"))) {
+          s = s.slice(1, -1).trim();
+        }
+        return s;
+      }
+
+      function computeAutoDuration(caption) {
+        const wc = Math.max(1, countSpokenWords(caption));
+        const br = Number.isFinite(state.sceneBreathingRoom) ? state.sceneBreathingRoom : 0.45;
+        return clamp(Number((wc / 2.85 + br).toFixed(1)), 3.5, 11.0);
+      }
+
+      function splitIntoSentences(rawText) {
+        const cleanedLines = String(rawText || '')
+          .replace(/\r\n/g, '\n')
+          .replace(/^\s*(?:---+|\*\*\*+|===+)\s*$/gm, '\n')
+          .split('\n')
+          .map(line => stripMarkdownFormatting(line))
+          .filter(Boolean);
+
+        const sentences = [];
+        for (const line of cleanedLines) {
+          // Protect decimals (0.5s, 1.2, 192.168.1.1) and common abbreviations
+          const tokens = [];
+          const protect = (m) => { const idx = tokens.length; tokens.push(m); return `__TOK${idx}__`; };
+          let safe = line
+            .replace(/\b\d+(?:\.\d+)+[a-zA-Z%]?\b/g, protect)
+            .replace(/\b(?:Mr|Mrs|Ms|Dr|Prof|Sr|Jr|St|vs|etc|e\.g|i\.e|No|Fig)\./gi, protect)
+            .replace(/\.\.\./g, '…');
+
+          const parts = safe.split(/(?<=[.!?…]+["'”’)\]]?)\s+/).map(p => p.trim()).filter(Boolean);
+          for (let part of parts) {
+            part = part.replace(/__TOK(\d+)__/g, (_, i) => tokens[Number(i)] || '').replace(/…/g, '...').trim();
+            if (!part) continue;
+            // If a single run-on sentence has > 34 words, split cleanly at clauses so pacing stays lively
+            if (countSpokenWords(part) > 34 && !part.includes('|')) {
+              const clauses = part.split(/(?<=[,;—–])\s+/).filter(Boolean);
+              let buf = [];
+              let bw = 0;
+              for (const cl of clauses) {
+                const cw = countSpokenWords(cl);
+                if (buf.length && bw >= 14 && (bw + cw) > 24) {
+                  sentences.push(buf.join(' '));
+                  buf = [cl]; bw = cw;
+                } else {
+                  buf.push(cl); bw += cw;
+                }
+              }
+              if (buf.length) {
+                const joined = buf.join(' ');
+                if (countSpokenWords(joined) > 34) {
+                  const words = joined.split(/\s+/);
+                  for (let i = 0; i < words.length; i += 20) sentences.push(words.slice(i, i + 20).join(' '));
+                } else {
+                  sentences.push(joined);
+                }
+              }
+            } else {
+              sentences.push(part);
+            }
+          }
+        }
+        return sentences;
+      }
+
+      function insertNaturalBeatDivider(sentencesOrText) {
+        const rawJoined = Array.isArray(sentencesOrText) ? sentencesOrText.join(' ').trim() : String(sentencesOrText || '').trim();
+        if (!rawJoined || rawJoined.includes('|')) return rawJoined;
+
+        const sentences = Array.isArray(sentencesOrText)
+          ? sentencesOrText.map(s => s.trim()).filter(Boolean)
+          : splitIntoSentences(rawJoined);
+
+        // 1. Multiple sentences -> split at the most balanced sentence boundary
+        if (sentences.length >= 2) {
+          const totalW = countSpokenWords(rawJoined);
+          let bestIdx = 1, bestDiff = Infinity, acc = 0;
+          for (let i = 0; i < sentences.length - 1; i++) {
+            acc += countSpokenWords(sentences[i]);
+            const diff = Math.abs(acc - (totalW - acc));
+            if (diff < bestDiff) { bestDiff = diff; bestIdx = i + 1; }
+          }
+          return `${sentences.slice(0, bestIdx).join(' ')} | ${sentences.slice(bestIdx).join(' ')}`;
         }
 
-        const cleanWords = text.replace(/\|/g, ' ').replace(/[^\w\s-]/g, '').trim().split(/\s+/).filter(Boolean);
-        return {
-          duration: 8,
-          shortName: cleanWords.slice(0, 2).join(' ') || `Scene ${idx + 1}`,
-          color,
-          background,
-          camera,
-          transition,
-          caption: text,
-          actors: [{ character: 'kurcor', x: objects.length > 0 ? 0.34 : 0.5, y: 0.59, color, prop, pose, emotion, enter, beat2 }],
-          objects,
-          bubbles,
-          vfx,
-          audioClip: null
+        // 2. Single sentence -> split on em-dash / en-dash / semicolon / colon near midpoint
+        const single = sentences[0] || rawJoined;
+        const words = single.split(/\s+/).filter(Boolean);
+        if (words.length < 7) return single;
+
+        const dashMatch = single.match(/^(.+?[\s]?[—–;:])\s+(.+)$/);
+        if (dashMatch) {
+          const w1 = countSpokenWords(dashMatch[1]), w2 = countSpokenWords(dashMatch[2]);
+          const ratio = w1 / Math.max(1, w1 + w2);
+          if (w1 >= 3 && w2 >= 3 && ratio >= 0.22 && ratio <= 0.78) {
+            return `${dashMatch[1].trim()} | ${dashMatch[2].trim()}`;
+          }
+        }
+
+        // 3. Medium-to-long single sentence (>= 11 words) -> split at natural comma or Tagalog/English conjunction
+        if (words.length >= 11) {
+          const mid = words.length / 2;
+          const conjSet = new Set(['pero', 'kaso', 'ngunit', 'kaya', 'tapos', 'hanggang', 'bago', 'para', 'dahil', 'at', 'mula', 'habang', 'kapag', 'kasi', 'but', 'so', 'then', 'because', 'when', 'while', 'until', 'before', 'from', 'and']);
+          let bestSplit = -1, bestScore = Infinity;
+          for (let i = Math.floor(words.length * 0.28); i <= Math.ceil(words.length * 0.72); i++) {
+            const prev = words[i - 1] || '';
+            const curr = (words[i] || '').toLowerCase().replace(/^[^\p{L}]+|[^\p{L}]+$/gu, '');
+            const dist = Math.abs(i - mid);
+            if (prev.endsWith(',')) {
+              const score = dist * 0.6;
+              if (score < bestScore) { bestScore = score; bestSplit = i; }
+            } else if (conjSet.has(curr)) {
+              const score = dist * 0.8 + 1.0;
+              if (score < bestScore) { bestScore = score; bestSplit = i; }
+            }
+          }
+          if (bestSplit === -1 && words.length > 14) bestSplit = Math.ceil(words.length / 2);
+          if (bestSplit !== -1) return `${words.slice(0, bestSplit).join(' ')} | ${words.slice(bestSplit).join(' ')}`;
+        }
+        return single;
+      }
+
+      function segmentPlainTextIntoScenes(text) {
+        const sentences = splitIntoSentences(text);
+        if (!sentences.length) return [];
+
+        const groups = [];
+        let cur = [];
+        let curW = 0;
+
+        for (let i = 0; i < sentences.length; i++) {
+          const sent = sentences[i];
+          const w = Math.max(1, countSpokenWords(sent));
+          const isShift = NARRATIVE_SHIFT_RE.test(sent);
+          const curIsOutro = cur.length > 0 && ROLE_OUTRO_RE.test(cur.join(' '));
+          const sentIsOutro = ROLE_OUTRO_RE.test(sent);
+
+          // Keep consecutive outro CTA sentences together if total stays punchy (<= 24 words)
+          const mergeOutroPair = curIsOutro && sentIsOutro && (curW + w <= 24);
+
+          if (cur.length > 0 && !mergeOutroPair) {
+            const shouldSplit =
+              (isShift && curW >= 5) ||
+              (curW >= 14 && (curW + w) > 24) ||
+              (curW >= 22) ||
+              (curW >= 10 && w >= 14 && (curW + w) > 26);
+            if (shouldSplit) {
+              groups.push(cur);
+              cur = [];
+              curW = 0;
+            }
+          }
+          cur.push(sent);
+          curW += w;
+        }
+        if (cur.length) groups.push(cur);
+
+        // Merge tiny non-CTA trailing fragment (< 5 words) into previous scene if room allows
+        if (groups.length >= 2) {
+          const lastText = groups[groups.length - 1].join(' ');
+          const prevText = groups[groups.length - 2].join(' ');
+          if (countSpokenWords(lastText) < 5 && !ROLE_OUTRO_RE.test(lastText) && !ROLE_CLIMAX_RE.test(lastText) && (countSpokenWords(prevText) + countSpokenWords(lastText) <= 26)) {
+            groups[groups.length - 2] = groups[groups.length - 2].concat(groups.pop());
+          }
+        }
+
+        return groups.map(sents => {
+          const caption = insertNaturalBeatDivider(sents);
+          return {
+            caption,
+            duration: computeAutoDuration(caption),
+            directionHints: '',
+            topTitleHint: ''
+          };
+        });
+      }
+
+      function extractExplicitDurationFromHeader(headerText) {
+        // Supports [7s], (7.5s), [7sec]
+        const durMatch = headerText.match(/[\[(]\s*(\d+(?:\.\d+)?)\s*s(?:ec)?\s*[\])]/i);
+        if (durMatch) return Math.max(0.5, parseFloat(durMatch[1]));
+        // Supports timestamp range like (0:00-0:07) or (0:07 - 0:15)
+        const rangeMatch = headerText.match(/[\[(]\s*(\d+):(\d+(?:\.\d+)?)\s*[-–—to]+\s*(\d+):(\d+(?:\.\d+)?)\s*[\])]/i);
+        if (rangeMatch) {
+          const s1 = parseInt(rangeMatch[1], 10) * 60 + parseFloat(rangeMatch[2]);
+          const s2 = parseInt(rangeMatch[3], 10) * 60 + parseFloat(rangeMatch[4]);
+          if (s2 > s1) return Math.max(0.5, Number((s2 - s1).toFixed(1)));
+        }
+        return null;
+      }
+
+      function parseFormattedBreakdown(workingText) {
+        const hasSceneHeadings = /(?:^|\n)\s*(?:#{1,6}\s*)?(?:\*{1,2})?\s*scene\s*\d+\b/i.test(workingText);
+        let blocks = [];
+        if (hasSceneHeadings) {
+          blocks = workingText.split(/(?=(?:^|\n)\s*(?:#{1,6}\s*)?(?:\*{1,2})?\s*scene\s*\d+\b)/i).map(b => b.trim()).filter(Boolean);
+          // Drop any intro markdown preamble block before Scene 1 (keep only blocks starting with Scene N)
+          const firstSceneIdx = blocks.findIndex(b => SCENE_HEADING_RE.test(b.split('\n')[0] || ''));
+          if (firstSceneIdx > 0) blocks = blocks.slice(firstSceneIdx);
+        } else {
+          // Structured breakdown without Scene N headings (separated by blank lines)
+          blocks = workingText.split(/\n\s*\n+/).map(b => b.trim()).filter(Boolean);
+        }
+
+        const drafts = [];
+        for (const rawBlock of blocks) {
+          const lines = rawBlock.split('\n').map(l => l.trim()).filter(Boolean);
+          if (!lines.length) continue;
+
+          let explicitDuration = null;
+          const spokenLines = [];
+          const hintLines = [];
+          let topTitleHint = '';
+          let sectionMode = 'auto'; // 'auto' | 'spoken' | 'direction'
+          let hasExplicitSpokenLabel = false;
+
+          // Inspect first line for Scene N heading
+          let startLine = 0;
+          const headMatch = lines[0].match(SCENE_HEADING_RE);
+          if (headMatch) {
+            startLine = 1;
+            const isMdHeading = /^\s*#{1,6}\s+/.test(lines[0]);
+            const tail = (headMatch[2] || '').trim();
+            explicitDuration = extractExplicitDurationFromHeader(tail);
+            const cleanedTail = tail
+              .replace(/[\[(]\s*\d+(?:\.\d+)?\s*s(?:ec)?\s*[\])]/ig, '')
+              .replace(/[\[(]\s*\d+:\d+(?:\.\d+)?\s*[-–—to]+\s*\d+:\d+(?:\.\d+)?\s*[\])]/ig, '')
+              .replace(/\*\*/g, '')
+              .trim();
+            // Check whether the rest of the block contains structured labels (Voiceover:/Animation Flow:/etc.)
+            const restText = lines.slice(1).join('\n');
+            const isStructuredBlock = SPOKEN_LABEL_RE.test(restText) || DIRECTION_LABEL_RE.test(restText) || /^>\s*/m.test(restText);
+            if (cleanedTail) {
+              const afterColon = cleanedTail.replace(/^[:\-–—.]+\s*/, '').trim();
+              if (!isStructuredBlock && afterColon && ((lines.length === 1) || (!isMdHeading && cleanedTail.startsWith(':')))) {
+                // Classic `Scene 1 [7s]: Spoken caption text`
+                spokenLines.push(stripMarkdownFormatting(afterColon));
+              } else if (afterColon) {
+                hintLines.push(stripMarkdownFormatting(afterColon));
+              }
+            }
+          }
+
+          for (let i = startLine; i < lines.length; i++) {
+            const line = lines[i];
+            if (/^(?:---+|\*\*\*+|===+)$/.test(line)) continue;
+
+            const spMatch = line.match(SPOKEN_LABEL_RE);
+            if (spMatch) {
+              hasExplicitSpokenLabel = true;
+              sectionMode = 'spoken';
+              const val = stripMarkdownFormatting(spMatch[2]);
+              if (val) spokenLines.push(val);
+              continue;
+            }
+
+            const dirMatch = line.match(DIRECTION_LABEL_RE);
+            if (dirMatch) {
+              sectionMode = 'direction';
+              const labelKey = dirMatch[1].toLowerCase();
+              const val = stripMarkdownFormatting(dirMatch[2]);
+              if (/top\s*title|scene\s*title/.test(labelKey) && val) topTitleHint = val;
+              if (val) hintLines.push(`${dirMatch[1]}: ${val}`);
+              continue;
+            }
+
+            // Blockquote lines (`> "..."`) in script breakdowns represent spoken VO narration
+            if (/^>\s*/.test(line)) {
+              const qVal = stripMarkdownFormatting(line);
+              if (qVal) {
+                spokenLines.push(qVal);
+                sectionMode = 'spoken';
+              }
+              continue;
+            }
+
+            // Sub-bullet like `- Beat 1: "..."` or `- Beat 2: "..."`
+            const beatSub = line.match(/^\s*(?:[-*•]\s*)?(?:\*{1,2})?beat\s*\d+\s*(?:\*{1,2})?\s*:\s*(.+)$/i);
+            if (beatSub) {
+              const bVal = stripMarkdownFormatting(beatSub[1]);
+              if (sectionMode === 'spoken' && bVal) spokenLines.push(bVal);
+              else if (bVal) hintLines.push(bVal);
+              continue;
+            }
+
+            // Any other continuation line
+            const plain = stripMarkdownFormatting(line);
+            if (!plain) continue;
+            if (sectionMode === 'direction') {
+              hintLines.push(plain);
+            } else if (sectionMode === 'spoken' || !hasExplicitSpokenLabel) {
+              // If block had no structured labels at all, treat plain lines as spoken narration
+              if (sectionMode === 'spoken' || hintLines.length === 0 || !DIRECTION_LABEL_RE.test(rawBlock)) {
+                spokenLines.push(plain);
+              } else {
+                hintLines.push(plain);
+              }
+            }
+          }
+
+          const rawSpoken = spokenLines.filter(Boolean);
+          if (!rawSpoken.length) continue;
+
+          // If multiple spoken lines (e.g. Beat 1 & Beat 2 bullets), join cleanly and add `|` if missing
+          let caption = rawSpoken.length === 2 && !rawSpoken.join(' ').includes('|')
+            ? `${rawSpoken[0]} | ${rawSpoken[1]}`
+            : insertNaturalBeatDivider(rawSpoken.join(' '));
+
+          drafts.push({
+            caption,
+            duration: explicitDuration !== null ? explicitDuration : computeAutoDuration(caption),
+            directionHints: hintLines.join(' | '),
+            topTitleHint
+          });
+        }
+        return drafts;
+      }
+
+      function pickSceneObjectsFromCues(combined, role, topTitleHint) {
+        const has = (re) => re.test(combined);
+        const picks = [];
+        const addObj = (type, color, label, motion = 'pop') => {
+          if (picks.length >= 2) return;
+          if (!SUPPORTED_OBJECTS.includes(type)) return;
+          if (picks.some(p => p.type === type)) return;
+          picks.push({ type, color, label: label ? String(label).slice(0, 18) : undefined, motion });
         };
+
+        // Optional expanded object support check if future builds add them to SUPPORTED_OBJECTS
+        if (SUPPORTED_OBJECTS.includes('crimper') && has(/\b(crimper|crimp|crimping)\b/)) addObj('crimper', '#f97316', 'CRIMP!', 'shake');
+        if (SUPPORTED_OBJECTS.includes('lan_tester') && has(/\b(lan\s*tester|cable\s*tester|tester|blink|1,\s*2,\s*3)\b/)) addObj('lan_tester', '#22c55e', role === 'climax' ? '1-8 OK!' : 'TESTER', 'pulse');
+        if (SUPPORTED_OBJECTS.includes('trash_can') && has(/\b(trash|tapon|basura|discard|cut\s+off|pinutol)\b/)) addObj('trash_can', '#64748b', 'SCRAP', 'drop');
+
+        if (has(/\b(rj45|t568b|t568a|pinout|ethernet|utp|crimp|crimping|connector|lan\s*tester|color\s*code|white-?orange|white-?green)\b/)) {
+          const rjLabel = has(/\bt568b\b/) ? 'T568B' : (has(/\bt568a\b/) ? 'T568A' : (has(/\bcrimp/) ? 'CRIMP!' : 'RJ45'));
+          addObj('rj45', '#38bdf8', rjLabel, role === 'conflict' ? 'shake' : 'drop');
+          if (has(/\b(cable|wire|wires|utp|lan|tester|plug|saksak|kulay|walong|eight)\b/)) {
+            const cLabel = has(/\b(tester|blink|one,\s*two|1,\s*2)\b/) ? (role === 'climax' ? '1-8 PASS!' : 'LAN TEST') : 'UTP CABLE';
+            addObj('cable', '#f97316', cLabel, 'slide_right');
+          }
+        }
+        if (has(/\b(error|bug|crash|bsod|404|500|503|fail|failed|mali|maling|nagkapalit|walang\s+undo|undo|sira|broken|sablay)\b/)) {
+          const eLabel = has(/\b404\b/) ? 'ERROR 404' : (has(/\b503\b/) ? 'ERROR 503' : (has(/\bundo\b/) ? 'NO UNDO!' : (has(/\bnagkapalit|mali/) ? 'WRONG!' : 'ERROR!')));
+          addObj('error_box', '#ef4444', eLabel, 'drop');
+        }
+        if (has(/\b(stopwatch|timer|countdown|limang\s+minuto|5[\s-]?min|minute|minuto|oras|seconds?|millisecond|deadline|exam|praktikal|practical|rtos|real-?time)\b/)) {
+          const tLabel = has(/\b(5[\s-]?min|limang\s+minuto)\b/) ? '5:00 LEFT' : (has(/\b(ubos|deadline|time)\b/) ? 'TIME!' : 'TIMER');
+          addObj('stopwatch', role === 'conflict' ? '#ef4444' : '#84cc16', tLabel, 'pulse');
+        }
+        if (has(/\b(router|wifi|wi-fi|modem|signal|ping|internet)\b/)) {
+          addObj('router', role === 'conflict' ? '#ef4444' : '#334155', role === 'conflict' ? 'NO NET' : (role === 'climax' ? 'ONLINE!' : 'ROUTER'), role === 'conflict' ? 'shake' : 'pop');
+        }
+        if (has(/\b(server|rack|backend|datacenter|cloud|hosting|office\s+network)\b/)) {
+          addObj('server', role === 'conflict' ? '#ef4444' : '#f97316', role === 'conflict' ? 'OFFLINE' : (role === 'climax' ? 'ONLINE!' : 'SERVER'), role === 'conflict' ? 'shake' : 'pulse');
+        }
+        if (has(/\b(laptop|pc|desktop|computer|coding|program|debug|terminal|type|typing|software|browser)\b/) || (has(/\bcode\b/) && !has(/\bcolor\s+code\b/))) {
+          addObj('laptop', role === 'climax' ? '#22c55e' : '#2563eb', role === 'climax' ? 'DONE!' : (has(/\b(code|coding|debug)\b/) ? 'CODE' : 'PC'), 'pop');
+        }
+        if (has(/\b(phone|mobile|cellphone|cp|app|touchscreen|swipe|tiktok|reels)\b/)) {
+          addObj('phone', '#22c55e', has(/\b(tiktok|reels)\b/) ? 'REELS' : 'MOBILE', 'float');
+        }
+        if (has(/\b(battery|lowbat|charge|5%|1%|tipid)\b/)) {
+          addObj('battery', has(/\b(lowbat|5%|1%)\b/) ? '#ef4444' : '#22c55e', has(/\b5%\b/) ? '5%' : (has(/\blowbat\b/) ? 'LOWBAT' : 'POWER'), 'pulse');
+        }
+        if (has(/\b(printer|print)\b/)) addObj('printer', '#cbd5e1', 'PRINT', 'pop');
+        if (has(/\b(car|kotse|drive|brake|bangga|accident|traffic)\b/)) {
+          addObj('car', '#ef4444', 'CRASH!', 'slide_right');
+          if (has(/\b(airbag)\b/)) addObj('airbag', '#ef4444', 'POOF!', 'pulse');
+          else if (has(/\b(wall|pader|hit|bangga)\b/)) addObj('wall', '#d97757', undefined, 'pop');
+        }
+        if (has(/\b(robot|arm|automation|factory)\b/)) addObj('robot_arm', '#84cc16', 'AUTO', 'slide_right');
+        if (has(/\b(cable|wire|wires|cord|plug|koneksyon|saksak)\b/)) addObj('cable', '#f97316', 'CABLE', 'slide_right');
+        if (has(/\b(envelope|email|mail|message|packet|padala)\b/)) addObj('envelope', '#f97316', 'PACKET', 'float');
+        if (has(/\b(coffee|kape|espresso|caffeine|puyat|late\s+night|morning)\b/)) addObj('coffee', '#f59e0b', 'KAPE', 'float');
+        if (has(/\b(brain|utak|ai|smart|genius|algorithm|memory|memorize|kabisado|focus|lock-?in|huminga)\b/)) addObj('brain', '#f472b6', has(/\block-?in|focus\b/) ? 'LOCK IN' : 'FOCUS', 'pulse');
+        if (has(/\b(shield|security|hack|virus|firewall|protect|safe|password|scam)\b/)) addObj('shield', '#22c55e', 'SAFE', 'pulse');
+        if (has(/\b(money|pera|sweldo|budget|coin|price|presyo|business|crypto|invest|ipon)\b/)) addObj('coin_stack', '#facc15', 'IPON', 'grow');
+        if (has(/\b(rocket|launch|boost|upgrade|grow|startup|level\s*up|comeback)\b/)) addObj('rocket', '#ef4444', 'BOOST!', 'float');
+        if (has(/\b(crate|box|batch|queue|package|deliver|kahon)\b/)) addObj('crate', '#c2854b', 'QUEUE', 'slide_right');
+        if (has(/\b(idea|tip|trick|secret|lesson|tandaan|remember|aha|lightbulb)\b/)) addObj('lightbulb', '#facc15', 'PRO TIP', 'drop');
+
+        // Apply crisp topTitleHint badge onto primary object if provided (keeps top canvas clean!)
+        if (topTitleHint && picks.length > 0) {
+          picks[0].label = topTitleHint.toUpperCase().slice(0, 18);
+        }
+
+        // Layout up to 2 objects cleanly in the right column so they never overlap Kurcor (x ~ 0.34) or his comic bubbles
+        return picks.slice(0, 2).map((o, i) => ({
+          type: o.type,
+          x: i === 0 ? 0.72 : 0.73,
+          y: i === 0 ? 0.60 : 0.39,
+          color: o.color,
+          motion: o.motion,
+          at: i === 0 ? 0 : 0.45,
+          label: o.label
+        }));
+      }
+
+      function buildNarrativeArcSummary(scenes) {
+        if (!scenes.length) return '';
+        const roleLabels = { hook: 'Hook', conflict: 'Conflict', step: 'Step', climax: 'Climax', outro: 'Outro' };
+        const rolePlurals = { hook: 'Hooks', conflict: 'Conflicts', step: 'Steps', climax: 'Climaxes', outro: 'Outros' };
+        const runs = [];
+        for (const sc of scenes) {
+          const r = sc.narrativeRole || 'step';
+          if (runs.length && runs[runs.length - 1].role === r) runs[runs.length - 1].count++;
+          else runs.push({ role: r, count: 1 });
+        }
+        return runs.map(run => run.count > 1 ? `${run.count} ${rolePlurals[run.role]}` : roleLabels[run.role]).join(' → ');
+      }
+
+      const STARTS_WITH_STEP_RE = /^\s*["'“‘(\[]*(?:una|pangalawa|pangatlo|pang-?apat|panlima|pang-?anim|step\s*\d+|tip\s*#?\d+|first(?:ly)?|second(?:ly)?|third(?:ly)?|fourth|next|lesson|pro\s+tip|tandaan|remember)\b/i;
+
+      function autoDirectNarrativeScenes(draftScenes) {
+        const total = draftScenes.length;
+        if (!total) return [];
+
+        // Pass 1: Assign Narrative Roles across the full story arc
+        const roles = draftScenes.map((d, idx) => {
+          const cap = d.caption || '';
+          const combined = `${cap} ${d.directionHints || ''}`;
+          if (total === 1) {
+            if (ROLE_CONFLICT_RE.test(combined)) return 'conflict';
+            if (ROLE_CLIMAX_RE.test(combined)) return 'climax';
+            return 'hook';
+          }
+          if (idx === 0) return 'hook';
+          if (idx === total - 1) return 'outro';
+          if (idx >= total - 2 && ROLE_OUTRO_RE.test(cap) && !ROLE_CLIMAX_RE.test(cap)) return 'outro';
+          if (STARTS_WITH_STEP_RE.test(cap) && !ROLE_CLIMAX_RE.test(cap)) return 'step';
+          if (ROLE_CONFLICT_RE.test(combined) && !ROLE_CLIMAX_RE.test(cap)) return 'conflict';
+          if (ROLE_CLIMAX_RE.test(combined) && (idx >= Math.floor(total * 0.45) || !ROLE_STEP_RE.test(cap))) return 'climax';
+          if (ROLE_STEP_RE.test(combined)) return 'step';
+          if (ROLE_CLIMAX_RE.test(combined)) return 'climax';
+          return 'step';
+        });
+
+        // Pass 2: Direct each scene with Beat 1 -> Beat 2 choreography + anti-repetition tracking
+        let stepNum = 0;
+        let prev = null;
+        const stepPoses = ['talk', 'thinking', 'point_down', 'shove', 'typing', 'point_up'];
+        const stepBeat2Poses = ['point_up', 'talk', 'celebrate', 'wave'];
+        const stepCameras = ['beat2_zoom', 'zoom_in', 'pan_right', 'pan_left', 'static'];
+        const stepTransitions = ['slide_left', 'wipe', 'zoom_punch'];
+        const objMotions = ['pop', 'slide_right', 'drop', 'float', 'pulse'];
+
+        return draftScenes.map((draft, idx) => {
+          const role = roles[idx];
+          if (role === 'step') stepNum++;
+          const caption = draft.caption || `Scene ${idx + 1}`;
+          const hints = draft.directionHints || '';
+          const combined = `${caption} ${hints}`.toLowerCase();
+          const has = (re) => re.test(combined);
+
+          // Check explicit directionHints overrides (from Markdown breakdowns, exact enums or natural phrases)
+          const hintBg = SUPPORTED_BACKGROUNDS.find(bg => new RegExp(`\\b${bg}\\b`, 'i').test(hints))
+            || (/\b(danger\s*tint|red\s*tint|red\s*alert\s*(?:bg|background))\b/i.test(hints) ? 'danger_tint'
+            : /\b(night\s*grid|dark\s*grid|grid\s*night|dark\s*mode)\b/i.test(hints) ? 'grid_night'
+            : /\b(warm\s*grid|grid\s*warm|warm\s*paper)\b/i.test(hints) ? 'grid_warm'
+            : /\b(light\s*grid|grid\s*light|clean\s*grid|blueprint)\b/i.test(hints) ? 'grid_light' : null);
+          const hintCam = SUPPORTED_CAMERAS.find(cm => new RegExp(`\\b${cm}\\b`, 'i').test(hints))
+            || (/\b(beat\s*2\s*zoom|punch[\s-]*in)\b/i.test(hints) ? 'beat2_zoom'
+            : /\b(shake|camera\s*shake|impact\s*shake)\b/i.test(hints) ? 'shake_hit'
+            : /\bzoom[\s-]*in\b/i.test(hints) ? 'zoom_in'
+            : /\bzoom[\s-]*out\b/i.test(hints) ? 'zoom_out'
+            : /\bpan[\s-]*left\b/i.test(hints) ? 'pan_left'
+            : /\bpan[\s-]*right\b/i.test(hints) ? 'pan_right' : null);
+          const hintTrans = SUPPORTED_TRANSITIONS.find(tr => new RegExp(`\\b${tr}\\b`, 'i').test(hints))
+            || (/\bzoom[\s-]*punch\b/i.test(hints) ? 'zoom_punch'
+            : /\bslide[\s-]*left\b/i.test(hints) ? 'slide_left'
+            : /\bflash\b/i.test(hints) ? 'flash'
+            : /\bwipe\b/i.test(hints) ? 'wipe' : null);
+          const hintPose = SUPPORTED_POSES.find(ps => new RegExp(`\\b${ps.replace(/_/g, '[\\s_]')}\\b`, 'i').test(hints));
+          const hintEmo = SUPPORTED_EMOTIONS.find(em => new RegExp(`\\b${em}\\b`, 'i').test(hints));
+          const hintProp = SUPPORTED_PROPS.find(pr => pr !== 'none' && new RegExp(`\\b${pr}\\b`, 'i').test(hints));
+
+          // Role defaults
+          let background = 'grid_light';
+          let camera = 'static';
+          let transition = idx === 0 ? 'cut' : 'wipe';
+          let enter = idx === 0 ? 'walk_in_left' : 'slide_left';
+          let pose = 'talk';
+          let emotion = 'happy';
+          let prop = hintProp || 'none';
+          let beat2 = { pose: 'point_up', emotion: 'smug' };
+          let vfx = [];
+          let bubbles = [];
+          let chipColor = STYLE.kurcorNavy;
+
+          if (role === 'hook') {
+            const urgentHook = ROLE_CONFLICT_RE.test(combined) || has(/\b(5[\s-]?min|limang\s+minuto|panic|kabado|nanginginig|exam|deadline|emergency)\b/);
+            background = urgentHook ? 'danger_tint' : 'grid_light';
+            camera = urgentHook ? 'beat2_zoom' : 'zoom_in';
+            transition = 'cut';
+            enter = urgentHook ? 'walk_in_left' : 'pop';
+            pose = urgentHook ? 'talk' : 'wave';
+            emotion = urgentHook ? 'confused' : 'happy';
+            beat2 = urgentHook ? { pose: 'panic', emotion: 'shocked' } : { pose: 'point_up', emotion: 'smug' };
+            vfx = urgentHook ? ['exclamation', 'sweat_drop'] : ['sparkles'];
+            bubbles = [{ text: urgentHook ? 'WAIT LANG!' : 'ALAM MO BA?', x: 0.34, y: 0.34, at: 0.46, until: 0.94, style: urgentHook ? 'shout' : 'speech', tail: 'left' }];
+            chipColor = '#0284C7';
+          } else if (role === 'conflict') {
+            background = 'danger_tint';
+            camera = 'shake_hit';
+            transition = 'flash';
+            enter = prev && prev.narrativeRole === 'conflict' ? 'none' : 'pop';
+            pose = has(/\b(code|coding|laptop|type)\b/) ? 'typing' : (has(/\b(think|napansin|check)\b/) ? 'thinking' : 'talk');
+            emotion = 'confused';
+            beat2 = {
+              pose: has(/\b(faint|pagod|tired)\b/) ? 'faint' : (has(/\b(mali|nagkapalit|facepalm|sablay|undo)\b/) ? 'facepalm' : 'panic'),
+              emotion: has(/\b(galit|angry|bwisit)\b/) ? 'angry' : 'shocked'
+            };
+            if (!hintProp && has(/\b(mali|code|error|bug|exam|wires?)\b/)) prop = 'glasses';
+            vfx = ['red_alert', 'exclamation', 'sweat_drop'];
+            const cBub = has(/\bundo\b/) ? 'NO UNDO!' : (has(/\b(error|bug|404|503)\b/) ? 'ERROR!' : 'HALA?!');
+            bubbles = [{ text: cBub, x: 0.34, y: 0.34, at: 0.45, until: 0.95, style: 'shout', tail: 'left' }];
+            chipColor = STYLE.accentRed;
+          } else if (role === 'step') {
+            background = has(/\b(night|gabi|dark|midnight|hack|security|terminal)\b/) ? 'grid_night' : (stepNum % 2 === 1 ? 'grid_light' : 'grid_warm');
+            camera = stepCameras[(stepNum - 1) % stepCameras.length];
+            transition = stepTransitions[(stepNum - 1) % stepTransitions.length];
+            enter = stepNum % 3 === 1 ? 'slide_left' : (stepNum % 3 === 2 ? 'pop' : 'none');
+            pose = has(/\b(crimp|push|saksak|ipasok|plug|shove)\b/) ? 'shove'
+              : ((has(/\b(coding|type|typing|laptop|terminal)\b/) || (has(/\bcode\b/) && !has(/\bcolor\s+code\b/))) ? 'typing'
+              : (has(/\b(think|plan|huminga|memorize|isip)\b/) ? 'thinking'
+              : stepPoses[(stepNum - 1) % stepPoses.length]));
+            emotion = pose === 'thinking' ? 'confused' : 'neutral';
+            beat2 = { pose: stepBeat2Poses[(stepNum - 1) % stepBeat2Poses.length], emotion: 'smug' };
+            if (!hintProp) {
+              if (has(/\b(rj45|crimp|cable|server|router|network|utp)\b/)) prop = 'vest';
+              else if (has(/\b(coding|laptop|desktop|music)\b/) || (has(/\bcode\b/) && !has(/\bcolor\s+code\b/))) prop = 'headphones';
+              else if (has(/\b(t568b|t568a|pinout|study|lesson|tip|brain|exam)\b/)) prop = 'glasses';
+              else if (has(/\b(phone|mobile|battery)\b/)) prop = 'headband';
+              else if (has(/\b(coffee|kape|night|puyat|security)\b/)) prop = 'hoodie';
+            }
+            vfx = has(/\b(question|bakit|paano|hulaan)\b/) ? ['question'] : (stepNum % 2 === 0 ? ['sparkles'] : ['speedlines']);
+            if (has(/\bt568b\b/)) {
+              bubbles = [{ text: 'T568B CODE', x: 0.46, y: 0.33, at: 0.14, until: 0.62, style: 'code', tail: 'none' }];
+            } else if (has(/\b(ping|cmd|ipconfig|git|npm)\b/)) {
+              bubbles = [{ text: 'CHECKING...', x: 0.46, y: 0.33, at: 0.14, until: 0.62, style: 'code', tail: 'none' }];
+            } else if (stepNum === 1 || stepNum === 3) {
+              bubbles = [{ text: draft.topTitleHint ? draft.topTitleHint.toUpperCase().slice(0, 16) : `STEP ${stepNum}!`, x: 0.36, y: 0.34, at: 0.12, until: 0.56, style: 'speech', tail: 'left' }];
+            }
+            chipColor = '#D97706';
+          } else if (role === 'climax') {
+            background = 'grid_light';
+            camera = idx % 2 === 0 ? 'beat2_zoom' : 'zoom_out';
+            transition = 'zoom_punch';
+            enter = 'pop';
+            pose = has(/\b(crimp|saksak|plug|click|shove)\b/) ? 'shove' : 'thinking';
+            emotion = 'smug';
+            beat2 = { pose: 'celebrate', emotion: 'laugh' };
+            vfx = ['checkmark', 'confetti'];
+            const clBub = has(/\b(pasado|passed)\b/) ? 'PASSED!' : (has(/\bclick\b/) ? 'CLICK!' : (has(/\b(boom|panalo)\b/) ? 'BOOM!' : 'SOLVED!'));
+            bubbles = [{ text: clBub, x: 0.36, y: 0.34, at: 0.48, until: 0.96, style: 'shout', tail: 'left' }];
+            chipColor = STYLE.mobileGreen;
+          } else { // outro
+            background = 'grid_light';
+            camera = 'zoom_out';
+            transition = 'zoom_punch';
+            enter = 'walk_in_left';
+            prop = hintProp || 'mic';
+            pose = 'celebrate';
+            emotion = 'laugh';
+            beat2 = { pose: 'point_down', emotion: 'happy' };
+            vfx = ['confetti', 'sparkles'];
+            const outBub = has(/\bsave\b/) ? 'SAVE THIS!' : 'COMMENT NA!';
+            bubbles = [{ text: outBub, x: 0.50, y: 0.34, at: 0.50, until: 0.96, style: 'speech', tail: 'left' }];
+            chipColor = '#7C3AED';
+          }
+
+          // Respect explicit direction hints from markdown breakdowns
+          if (hintBg) background = hintBg;
+          if (hintCam) camera = hintCam;
+          if (hintTrans && idx > 0) transition = hintTrans;
+          if (hintPose) pose = hintPose;
+          if (hintEmo) emotion = hintEmo;
+
+          // Pick up to 2 relevant objects (keep outro centered on Kurcor unless directionHints explicitly requests an object)
+          const stepFallbackLabel = role === 'step'
+            ? (draft.topTitleHint || (has(/\bt568b\b/) ? 'T568B' : (has(/\btip|lesson|tandaan\b/) ? 'PRO TIP' : `STEP ${stepNum}`)))
+            : draft.topTitleHint;
+          const objects = role === 'outro'
+            ? (hints ? pickSceneObjectsFromCues(hints.toLowerCase(), role, stepFallbackLabel) : [])
+            : pickSceneObjectsFromCues(combined, role, stepFallbackLabel);
+
+          // Ensure step scenes always have a crisp visual anchor if no keyword object matched
+          if (role === 'step' && objects.length === 0) {
+            objects.push({
+              type: has(/\b(focus|isip|think|memorize)\b/) ? 'brain' : 'lightbulb',
+              x: 0.70,
+              y: 0.46,
+              color: '#facc15',
+              motion: objMotions[idx % objMotions.length],
+              at: 0,
+              label: (stepFallbackLabel || `STEP ${stepNum}`).toUpperCase().slice(0, 18)
+            });
+          }
+
+          // Pass 3: Anti-Repetition Continuity Check against prevScene
+          if (prev) {
+            const bothDanger = background === 'danger_tint' && prev.background === 'danger_tint';
+            if (!hintBg && background === prev.background && !bothDanger) {
+              background = prev.background === 'grid_light' ? 'grid_warm' : 'grid_light';
+            }
+            if (!hintPose && pose === prev.pose && !bothDanger) {
+              const altPool = role === 'outro' ? ['wave', 'celebrate', 'talk'] : stepPoses;
+              pose = altPool.find(p => p !== prev.pose && p !== beat2.pose) || 'talk';
+            }
+            if (beat2.pose === pose) {
+              beat2.pose = pose === 'point_up' ? 'celebrate' : 'point_up';
+            }
+            if (!hintCam && camera === prev.camera && role !== 'conflict') {
+              camera = stepCameras.find(cm => cm !== prev.camera) || 'beat2_zoom';
+            }
+            if (!hintTrans && transition === prev.transition && idx > 0) {
+              transition = stepTransitions.find(tr => tr !== prev.transition) || 'wipe';
+            }
+            if (objects.length > 0 && prev.primaryObjMotion && objects[0].motion === prev.primaryObjMotion) {
+              objects[0].motion = objMotions[(idx + 2) % objMotions.length];
+            }
+          }
+
+          const actorX = role === 'outro' && objects.length === 0 ? 0.5 : (objects.length > 0 ? 0.34 : 0.48);
+          const cleanWords = cleanVoText(caption).replace(/[^\p{L}\p{N}\s-]/gu, '').trim().split(/\s+/).filter(Boolean);
+          const built = {
+            duration: draft.duration || computeAutoDuration(caption),
+            shortName: cleanWords.slice(0, 2).join(' ') || `Scene ${idx + 1}`,
+            narrativeRole: role,
+            color: chipColor,
+            background,
+            camera,
+            transition,
+            caption,
+            actors: [{
+              character: 'kurcor',
+              x: actorX,
+              y: 0.59,
+              color: STYLE.kurcorNavy,
+              prop,
+              pose,
+              emotion,
+              enter,
+              beat2
+            }],
+            objects,
+            bubbles,
+            vfx,
+            audioClip: null
+          };
+
+          prev = {
+            narrativeRole: role,
+            background,
+            pose,
+            camera,
+            transition,
+            primaryObjMotion: objects[0] ? objects[0].motion : null
+          };
+          return built;
+        });
+      }
+
+      function autoDirectFromText(text, idx = 0, total = 1) {
+        return autoDirectNarrativeScenes([{ caption: text, duration: computeAutoDuration(text), directionHints: '', topTitleHint: '' }])[0];
       }
 
       function parseUserScript(rawText) {
@@ -3526,6 +4111,7 @@
             return {
               duration: dur,
               shortName: safeScene.shortName || safeScene.title || cleanWords.slice(0, 2).join(' ') || `Scene ${idx + 1}`,
+              narrativeRole: typeof safeScene.narrativeRole === 'string' ? safeScene.narrativeRole : undefined,
               color: chipColor,
               background,
               camera,
@@ -3539,29 +4125,49 @@
               audioClip: null
             };
           });
-          return { mode: 'JSON', title, scenes: normalized, fallbacks: stats.fallbacks };
+          return { mode: 'JSON', title, scenes: normalized, fallbacks: stats.fallbacks, arcSummary: '' };
         }
 
-        let title = 'Custom Script Video', working = trimmed;
-        const titleMatch = working.match(/^title\s*:\s*(.+)$/im);
-        if (titleMatch) { title = titleMatch[1].trim(); working = working.replace(titleMatch[0], '').trim(); }
+        // --- SMART PLAIN-TEXT & MARKDOWN PARSER ---
+        let title = '';
+        let working = trimmed.replace(/\r\n/g, '\n');
 
-        let blocks = [];
-        if (/(?:^|\n)\s*scene\s*\d+/i.test(working)) blocks = working.split(/(?=(?:^|\n)\s*scene\s*\d+)/i).map(b => b.trim()).filter(Boolean);
-        else if (/\n\s*\n/.test(working)) blocks = working.split(/\n\s*\n+/).map(b => b.trim()).filter(Boolean);
-        else blocks = working.split(/\r?\n/).map(b => b.trim()).filter(Boolean);
-        if (!blocks.length) throw new Error('Could not find any scenes in the pasted text.');
+        // Detect optional `Title:` line or top `# Heading` (that is not a Scene heading)
+        const titleLineMatch = working.match(/^\s*(?:#{1,6}\s*)?(?:\*{1,2})?title(?:\*{1,2})?\s*:\s*(.+)$/im);
+        if (titleLineMatch) {
+          title = stripMarkdownFormatting(titleLineMatch[1]);
+          working = working.replace(titleLineMatch[0], '').trim();
+        } else {
+          const firstNonEmpty = working.split('\n').find(l => l.trim().length > 0) || '';
+          const hMatch = firstNonEmpty.match(/^\s*#{1,3}\s+(.+)$/);
+          if (hMatch && !SCENE_HEADING_RE.test(firstNonEmpty)) {
+            title = stripMarkdownFormatting(hMatch[1]);
+            working = working.replace(firstNonEmpty, '').trim();
+          }
+        }
 
-        const parsedScenes = blocks.map((block, idx) => {
-          let customDur = 8;
-          const durMatch = block.match(/[\[(]\s*(\d+(?:\.\d+)?)\s*s(?:ec)?\s*[\])]/i);
-          if (durMatch) { customDur = Math.max(0.5, parseFloat(durMatch[1])); block = block.replace(durMatch[0], '').trim(); }
-          const cleaned = block.replace(/^scene\s*\d+\s*[:\-–.]?\s*/i, '').replace(/^\d+\s*[.)\-:]\s*/, '').replace(/\s*\n+\s*/g, ' ').trim();
-          const directed = autoDirectFromText(cleaned || `Scene ${idx + 1}`, idx, blocks.length);
-          directed.duration = customDur;
-          return directed;
-        });
-        return { mode: 'Plain Text', title, scenes: parsedScenes, fallbacks: 0 };
+        // Detect Formatted Script Breakdown / Explicit Scene Markers vs Raw Plain Text
+        const hasSceneMarkers = /(?:^|\n)\s*(?:#{1,6}\s*)?(?:\*{1,2})?\s*scene\s*\d+\b/i.test(working);
+        const hasBreakdownLabels = /(?:^|\n)\s*(?:[-*•]\s*)?(?:\*{1,2})?(?:voiceover|animation\s*flow|background\s*(?:&|and)?\s*camera|top\s*title)\s*(?:\*{1,2})?\s*:/im.test(working);
+
+        let draftScenes = [];
+        if (hasSceneMarkers || hasBreakdownLabels) {
+          draftScenes = parseFormattedBreakdown(working);
+        }
+        // Fallback to automatic narrative segmentation if raw plain text (or breakdown yielded 0 spoken lines)
+        if (!draftScenes.length) {
+          draftScenes = segmentPlainTextIntoScenes(working);
+        }
+        if (!draftScenes.length) throw new Error('Could not find any spoken scenes in the pasted text.');
+
+        if (!title) {
+          const firstWords = cleanVoText(draftScenes[0].caption).replace(/[^\p{L}\p{N}\s'-]/gu, '').trim().split(/\s+/).filter(Boolean);
+          title = firstWords.length ? firstWords.slice(0, 5).join(' ') : 'Custom Script Video';
+        }
+
+        const directedScenes = autoDirectNarrativeScenes(draftScenes);
+        const arcSummary = buildNarrativeArcSummary(directedScenes);
+        return { mode: 'Plain Text', title, scenes: directedScenes, fallbacks: 0, arcSummary };
       }
 
       /* =========================================================================
@@ -4428,7 +5034,7 @@
         }
       }
 
-      function loadProject({ title, scenes: newScenes, presetKey = 'custom', statusMsg = '', advanceToStep2 = false }) {
+      function loadProject({ title, scenes: newScenes, presetKey = 'custom', statusMsg = '', arcSummary = '', advanceToStep2 = false }) {
         setPlaying(false);
         stopMiniAudio();
         stopBrowserSpeechPreview();
@@ -4468,6 +5074,15 @@
         if (statusMsg) {
           importerStatus.className = 'importer-status ok';
           importerStatus.textContent = statusMsg;
+        }
+        if (step2ArcSummary) {
+          if (arcSummary) {
+            step2ArcSummary.style.display = 'block';
+            step2ArcSummary.textContent = `Narrative Flow: [${arcSummary}]`;
+          } else {
+            step2ArcSummary.style.display = 'none';
+            step2ArcSummary.textContent = '';
+          }
         }
 
         buildSceneStrip();
@@ -4516,11 +5131,19 @@
         return `<span class="mini-wave" aria-hidden="true">${bars}</span>`;
       }
 
+      const VALID_NARRATIVE_ROLES = new Set(['hook', 'conflict', 'step', 'climax', 'outro']);
+
       function buildSceneCards() {
         sceneCardsList.innerHTML = '';
         state.scenes.forEach((s, idx) => {
           const start = state.sceneStarts[idx] || 0, end = start + s.duration;
           const beats = computeSceneBeats(s);
+          const roleKey = (typeof s.narrativeRole === 'string' && VALID_NARRATIVE_ROLES.has(s.narrativeRole.toLowerCase()))
+            ? s.narrativeRole.toLowerCase()
+            : '';
+          const roleBadgeHtml = roleKey
+            ? `<span class="role-tag role-${roleKey}">${roleKey.toUpperCase()}</span>`
+            : '';
           const card = document.createElement('div');
           card.className = 'scene-card';
           card.dataset.index = idx;
@@ -4530,6 +5153,7 @@
               <div class="scene-card-title">
                 <span class="scene-dot" style="background:${s.color || STYLE.hostNavy};"></span>
                 <span>Scene ${idx + 1}</span>
+                ${roleBadgeHtml}
                 <span class="scene-card-time">${start.toFixed(1)}s – ${end.toFixed(1)}s</span>
               </div>
               <div class="btn-row">
@@ -5327,9 +5951,16 @@
           const parsed = parseUserScript(raw);
           const totalS = parsed.scenes.reduce((a, s) => a + s.duration, 0);
           const fbNote = parsed.fallbacks > 0 ? ` (${parsed.fallbacks} unknown value${parsed.fallbacks === 1 ? '' : 's'} fell back to defaults)` : '';
+          const arcPart = parsed.arcSummary ? ` [${parsed.arcSummary}]` : '';
+          const statusMsg = parsed.mode === 'Plain Text'
+            ? `Auto-directed Plain Text: "${parsed.title}" → ${parsed.scenes.length} narrative scene${parsed.scenes.length === 1 ? '' : 's'} (${totalS.toFixed(1)}s)${arcPart}.`
+            : `Separated ${parsed.mode}: "${parsed.title}" into ${parsed.scenes.length} scene${parsed.scenes.length === 1 ? '' : 's'} (${totalS.toFixed(1)}s).${fbNote}`;
           loadProject({
-            title: parsed.title, scenes: parsed.scenes, presetKey: 'custom',
-            statusMsg: `Separated ${parsed.mode}: "${parsed.title}" into ${parsed.scenes.length} scene${parsed.scenes.length === 1 ? '' : 's'} (${totalS.toFixed(1)}s).${fbNote}`,
+            title: parsed.title,
+            scenes: parsed.scenes,
+            presetKey: 'custom',
+            statusMsg,
+            arcSummary: parsed.arcSummary || '',
             advanceToStep2: true
           });
         } catch (err) {
