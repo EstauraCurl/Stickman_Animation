@@ -1,0 +1,286 @@
+{
+ "duration": 82.272,
+ "frames30": 2468,
+ "source": "silence-align (cost 3.27)",
+ "segments": [
+  [
+   0.0,
+   1.35581
+  ],
+  [
+   1.57446,
+   5.48656
+  ],
+  [
+   5.85327,
+   6.54219
+  ],
+  [
+   7.01662,
+   8.35129
+  ],
+  [
+   8.63021,
+   12.3414
+  ],
+  [
+   13.019,
+   16.6151
+  ],
+  [
+   16.9683,
+   19.5671
+  ],
+  [
+   20.1499,
+   22.3024
+  ],
+  [
+   22.8444,
+   24.476
+  ],
+  [
+   25.0749,
+   31.206
+  ],
+  [
+   31.7895,
+   34.1689
+  ],
+  [
+   34.7478,
+   35.7504
+  ],
+  [
+   36.1154,
+   37.6257
+  ],
+  [
+   37.7758,
+   40.4237
+  ],
+  [
+   41.0184,
+   41.8658
+  ],
+  [
+   42.4145,
+   43.6952
+  ],
+  [
+   44.3679,
+   44.7426
+  ],
+  [
+   44.9762,
+   46.2584
+  ],
+  [
+   46.7791,
+   47.2456
+  ],
+  [
+   47.5035,
+   50.6918
+  ],
+  [
+   51.1865,
+   52.1286
+  ],
+  [
+   52.6571,
+   57.876
+  ],
+  [
+   58.453,
+   58.838
+  ],
+  [
+   59.0469,
+   62.4155
+  ],
+  [
+   62.9488,
+   65.1663
+  ],
+  [
+   65.7254,
+   66.9883
+  ],
+  [
+   67.1543,
+   70.6268
+  ],
+  [
+   71.207,
+   73.6707
+  ],
+  [
+   74.0905,
+   75.4955
+  ],
+  [
+   75.7313,
+   76.9391
+  ],
+  [
+   77.3974,
+   77.7297
+  ],
+  [
+   77.8555,
+   79.8643
+  ],
+  [
+   80.3784,
+   81.9982
+  ]
+ ],
+ "phrases": [
+  {
+   "text": "In nineteen thirty-two,",
+   "s": 0.0,
+   "e": 1.356
+  },
+  {
+   "text": "the Australian army went to war against twenty thousand emus,",
+   "s": 1.574,
+   "e": 5.487
+  },
+  {
+   "text": "and lost.",
+   "s": 5.853,
+   "e": 6.542
+  },
+  {
+   "text": "After the Great Depression,",
+   "s": 7.017,
+   "e": 8.351
+  },
+  {
+   "text": "struggling wheat farmers in Western Australia faced a disaster.",
+   "s": 8.63,
+   "e": 12.341
+  },
+  {
+   "text": "Twenty thousand giant flightless birds marched in,",
+   "s": 13.019,
+   "e": 16.615
+  },
+  {
+   "text": "trampling fences and devouring their crops.",
+   "s": 16.968,
+   "e": 19.567
+  },
+  {
+   "text": "So the farmers begged the government for help.",
+   "s": 20.15,
+   "e": 22.302
+  },
+  {
+   "text": "The Minister of Defence agreed.",
+   "s": 22.844,
+   "e": 24.476
+  },
+  {
+   "text": "He sent a small squad of soldiers armed with two Lewis machine guns and ten thousand rounds of ammunition.",
+   "s": 25.075,
+   "e": 31.206
+  },
+  {
+   "text": "Everyone assumed this would be over before lunch.",
+   "s": 31.79,
+   "e": 34.169
+  },
+  {
+   "text": "On the first ambush,",
+   "s": 34.748,
+   "e": 35.75
+  },
+  {
+   "text": "the gunners waited quietly as a thousand emus strolled toward a dam.",
+   "s": 36.115,
+   "e": 40.424
+  },
+  {
+   "text": "They opened fire.",
+   "s": 41.018,
+   "e": 41.866
+  },
+  {
+   "text": "Twelve birds fell.",
+   "s": 42.414,
+   "e": 43.695
+  },
+  {
+   "text": "Then the machine gun jammed.",
+   "s": 44.368,
+   "e": 46.258
+  },
+  {
+   "text": "Next,",
+   "s": 46.779,
+   "e": 47.246
+  },
+  {
+   "text": "the army bolted a gun to the back of a truck and chased them.",
+   "s": 47.504,
+   "e": 50.692
+  },
+  {
+   "text": "Bad idea.",
+   "s": 51.187,
+   "e": 52.129
+  },
+  {
+   "text": "The rough dirt knocked the gunner sideways while the emus sprinted at fifty kilometers an hour.",
+   "s": 52.657,
+   "e": 57.876
+  },
+  {
+   "text": "You see,",
+   "s": 58.453,
+   "e": 58.838
+  },
+  {
+   "text": "the soldiers trained for armies that march in neat rows.",
+   "s": 59.047,
+   "e": 62.416
+  },
+  {
+   "text": "Emus fight like feathered ninjas.",
+   "s": 62.949,
+   "e": 65.166
+  },
+  {
+   "text": "The moment bullets flew,",
+   "s": 65.725,
+   "e": 66.988
+  },
+  {
+   "text": "they split into tiny groups and vanished in every direction.",
+   "s": 67.154,
+   "e": 70.627
+  },
+  {
+   "text": "After weeks of dust and jammed guns,",
+   "s": 71.207,
+   "e": 73.671
+  },
+  {
+   "text": "Parliament had seen enough and pulled the troops out.",
+   "s": 74.091,
+   "e": 76.939
+  },
+  {
+   "text": "So Australia officially retreated.",
+   "s": 77.397,
+   "e": 79.864
+  },
+  {
+   "text": "And the emus kept the wheat.",
+   "s": 80.378,
+   "e": 81.998
+  }
+ ]
+}

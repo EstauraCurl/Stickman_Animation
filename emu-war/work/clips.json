@@ -1,0 +1,79 @@
+{
+  "sr": 48000,
+  "total_sec": 82.233,
+  "total_frames": 2467,
+  "clips": [
+    {
+      "idx": 1,
+      "file": "ElevenLabs_2026-12-21T03_10_49_Roger - Laid-Back, Casual, Resonant_pre_s50_sim75_v4.mp3",
+      "start": 0.0,
+      "end": 6.687,
+      "dur": 6.687,
+      "f_start": 0,
+      "f_end": 201
+    },
+    {
+      "idx": 2,
+      "file": "ElevenLabs_2026-12-21T03_12_43_Roger - Laid-Back, Casual, Resonant_pre_s50_sim75_v4.mp3",
+      "start": 6.937,
+      "end": 22.506,
+      "dur": 15.569,
+      "f_start": 208,
+      "f_end": 675
+    },
+    {
+      "idx": 3,
+      "file": "ElevenLabs_2026-12-21T03_13_29_Roger - Laid-Back, Casual, Resonant_pre_s50_sim75_v4.mp3",
+      "start": 22.756,
+      "end": 34.407,
+      "dur": 11.651,
+      "f_start": 683,
+      "f_end": 1032
+    },
+    {
+      "idx": 4,
+      "file": "ElevenLabs_2026-12-21T03_14_02_Roger - Laid-Back, Casual, Resonant_pre_s50_sim75_v4.mp3",
+      "start": 34.657,
+      "end": 46.464,
+      "dur": 11.807,
+      "f_start": 1040,
+      "f_end": 1394
+    },
+    {
+      "idx": 5,
+      "file": "ElevenLabs_2026-12-21T03_14_57_Roger - Laid-Back, Casual, Resonant_pre_s50_sim75_v4.mp3",
+      "start": 46.714,
+      "end": 58.104,
+      "dur": 11.389,
+      "f_start": 1401,
+      "f_end": 1743
+    },
+    {
+      "idx": 6,
+      "file": "ElevenLabs_2026-12-21T03_17_18_Roger - Laid-Back, Casual, Resonant_pre_s50_sim75_v4.mp3",
+      "start": 58.354,
+      "end": 70.866,
+      "dur": 12.513,
+      "f_start": 1751,
+      "f_end": 2126
+    },
+    {
+      "idx": 7,
+      "file": "ElevenLabs_2026-12-21T03_17_52_Roger - Laid-Back, Casual, Resonant_pre_s50_sim75_v4.mp3",
+      "start": 71.116,
+      "end": 77.072,
+      "dur": 5.956,
+      "f_start": 2133,
+      "f_end": 2312
+    },
+    {
+      "idx": 8,
+      "file": "ElevenLabs_2026-12-21T03_18_21_Roger - Laid-Back, Casual, Resonant_pre_s50_sim75_v4.mp3",
+      "start": 77.322,
+      "end": 82.233,
+      "dur": 4.911,
+      "f_start": 2320,
+      "f_end": 2467
+    }
+  ]
+}
